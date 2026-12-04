@@ -7,11 +7,11 @@ Hindi song metadata is messy, noisy and incomplete. Outside the popular songs, i
 We hold a collection of song metadata, lyrics for most of those songs, and audio for some of them. The metadata is noisy (spelling variants across Devanagari, Roman and Hinglish, duplicates, conflicting or missing credits) and is not yet trustworthy enough to count as a "golden" dataset. Without a trusted dataset there is no way to measure whether any matching tool works.
 
 ## Proposed outcome
-**Increment 1: a golden catalog.** The metadata collection is cleaned, deduplicated and verified to a defined standard. Every field carries its source and confidence, and each record is graded Gold, Silver or Bronze. Fields where independent sources conflict are always reviewed by a human. Fields where sources agree are accepted provisionally and spot-checked by sampling.
+**Increment 1: a golden catalog.** The metadata collection is cleaned, deduplicated and verified to a defined standard. Every field carries its source and confidence, and each record is graded Gold, Silver or Bronze. Fields where independent sources conflict are always reviewed by a human. Fields where independent sources conflict are always reviewed by a human. Fields where independent sources agree are accepted provisionally, and a risk-weighted sample of them is audited by human reviewers. If the audit finds errors above an agreed threshold, the affected group of records returns to full review.
 
 **Increment 2: two-way matching.**
 - *Audio to record:* given an audio file, the system returns the best-matching record with a confidence score, or says it cannot tell and shows the top candidates. Songs whose reference audio is available to the system get full audio-based matching. For songs without reference audio, matching is best-effort through lyrics and is labelled as lower confidence.
-- *Record to audio:* a registered user can browse a catalog, or search by attributes (singer, composer, film, year, solo/duet, and so on, in structured or natural-language form), and gets the best-matching songs. Playback is offered only where it is available.
+- *Record to audio:* a registered user can browse a catalog, or search by attributes (singer, composer, film, year, solo/duet, and so on, in structured or natural-language form), and gets the best-matching songs. Playback is offered only where it is available and cleared for release.
 
 **Later increments (separate intents):** enrichment of songs missing from the catalog, handling of songs with no available audio, video files, and analysis of how the catalog is distributed along different axes (for example era, singer, composer, genre and quality grade).
 
@@ -22,7 +22,7 @@ The catalog is meant to cover all kinds of Hindi songs from the 1950s to today. 
 - **Registered end users:** the product is a public service with limited availability. Users browse the catalog, search by attributes, or submit an audio file.
 - **Curators/reviewers:** music enthusiasts who resolve conflicts and low-confidence records in a review queue. Their corrections improve the system.
 - **Data sources:** the existing metadata database, the lyrics collection, the available audio files, and open and publicly available sources such as MusicBrainz and Wikidata.
-- **Product owner:** [TBD], accepts or rejects this intent.
+- **Product owner:** Manjo accepts this intent.
 
 ## Constraints
 - **No silent guessing:** the system must be able to abstain, and no field is presented as verified without evidence.
@@ -46,6 +46,6 @@ Video input; fully autonomous enrichment of songs not in the catalog; matching a
 - **Era and genre coverage:** all kinds of Hindi songs from the 1950s to today, with uneven spread driven by availability of verified data. No era or genre is prioritized at this stage.
 
 ## Open questions
-1. What may we do with the audio and the lyrics (store, process, play back, display to users)? These terms are being negotiated and may change. Design will proceed on stated working assumptions, each recorded in `permissions-tracker.xlsx`, and every assumption must be confirmed against the final terms before Release.
+1. What may we do with the audio and the lyrics (store, process, play back, display to users)? These terms are being negotiated and may change. Design will proceed on stated working assumptions, each recorded in `permissions-tracker.xlsx`, and every assumption must be confirmed against the final terms before Release. Assumptions that are costly to reverse will be flagged in the spec and confirmed earlier.
 2. What accuracy and confidence thresholds are acceptable for Gold status?
 3. What does "limited availability" mean in practice (limited audience, usage caps, or limited hours or regions), and does "registered user" involve any access control or usage limits beyond login?
