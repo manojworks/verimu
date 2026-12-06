@@ -42,8 +42,9 @@ This catalog is the trusted base that Increment 2 (two-way matching) is built an
 | **Field value** | A candidate or accepted value for a field, together with its provenance, confidence and status. |
 | **Source** | A system or dataset a value came from: the existing metadata database, the lyrics collection, audio-derived data, MusicBrainz, Wikidata, or a curator. |
 | **Snapshot reference** | The exact citation of a source record as it was when ingested. It has three parts: the source name, the snapshot date or version, and the record's identifier in that source (for example, a MusicBrainz recording ID taken from the 2026-12-01 data dump). Sources such as Wikidata change daily, so this is what lets anyone see later exactly what a source said when a value was accepted. |
-| **Independent sources** | Two sources are independent if neither is known to copy from the other or from a common upstream. Independence is recorded per source in the source registry (FR-02), not assumed. |
-| **Evidence** | Anything that supports a value: agreeing source records, a reviewer decision with a citation, or a lyrics or audio check result. |
+| **Independent sources** | Two sources are independent if neither is known to copy from the other or from a common upstream. Independence is recorded per source in the source registry (FR-02), not assumed. A source of unknown lineage is not independent of other unknown-lineage sources (FR-02). |
+| **Evidence** | Anything that supports a value: agreeing source records, a reviewer decision with a citation or a tagged curator assertion (FR-43), or a lyrics or audio check result. |
+| **Curator assertion** | A reviewer decision backed by the curator's own knowledge and a written justification, without a citable external reference. It is tagged as such and reported separately (FR-43, FR-62). |
 | **Provenance** | Where a value came from (snapshot reference), how it was derived (method and version), and when. |
 | **Confidence** | A number from 0 to 1 attached to a field value: the system's estimate that the value is correct. It is checked against audits (FR-63). |
 | **Core fields** | The fields a record must have right to reach Gold (P-01): title, film/album, release year, singers, music director/composer, lyricist. |
@@ -64,13 +65,21 @@ This catalog is the trusted base that Increment 2 (two-way matching) is built an
 |---|---|---|
 | **Pipeline** (automated steps) | Ingests, normalizes, proposes matches and merges, compares sources, scores confidence, routes work to review, computes grades and reports. | Proposes and flags only. Never sets a value to *verified*. Sets *provisionally accepted* only under FR-31 and FR-23. |
 | **Curator / reviewer** | Music enthusiast who resolves review-queue items, baseline-sample items and audit items, citing evidence. | Cannot second-review their own decision. |
-| **Adjudicator** | Senior curator who settles reviewer disagreements and cohort escalations. | Decisions stand unless new evidence appears. |
+| **Adjudicator** | Senior curator who settles reviewer disagreements and cohort escalations. | Decisions stand unless new evidence appears. Role suspended while there is one curator (see below). |
+
+**Current staffing.** There is currently **one curator**, who uses the whole weekly budget (FR-48). Until a second curator joins:
+- second review (FR-46) and the adjudicator role are **suspended**;
+- every human decision is labelled **single-reviewer**, and the quality report says so.
+
+Once a second curator joins, the suspended rules apply from then on. Single-reviewer decisions made earlier are eligible for the FR-46 second-review sample.
 | **Product owner** | Accepts this spec, confirms or changes the parameters in §10, sets the curator budget, and accepts the quality report. | |
 
 ## 4. Sources
 
 - **FR-01** The system ingests: the existing metadata database, the lyrics collection, the available audio files, MusicBrainz and Wikidata. The product owner can add sources; each addition is recorded in the source registry.
 - **FR-02** A source registry records, for each source: name, snapshot date or version, reliability tier, independence group, and usage notes. Proposed tiers: 1 = curated reference, 2 = community-edited, 3 = unverified. Sources that share an upstream share an independence group.
+  - A source whose lineage is unknown is placed in a shared **unknown-lineage** independence group, together with every other unknown-lineage source. At the start this group holds the existing metadata database and the lyrics collection, so agreement between them alone never counts as *agree* (FR-30).
+  - A source leaves the unknown-lineage group only through a recorded decision, with evidence of its lineage. The decision is kept in the registry history.
 - **FR-03** Every ingested value keeps its snapshot reference, so it can be traced to the exact source record it came from.
 
 ## 5. Conceptual data model
@@ -87,20 +96,27 @@ Entities:
 
 | Field | Required | Core |
 |---|---|---|
-| Title (Devanagari and Roman forms) | yes | yes |
+| Title (Devanagari and/or Roman form; see field definitions) | yes | yes |
 | Film/album | yes | yes |
 | Release year | yes | yes |
 | Singers (ordered) | yes | yes |
 | Music director/composer | yes | yes |
 | Lyricist | yes | yes |
 | Performance type: solo / duet / group (derived from singers) | derived | no |
-| Language | yes | no |
+| Language | optional | no |
 | Lyrics (Roman script) | optional | no |
 | Lyrics (Devanagari script, Hindi) | optional | no |
 | On-screen performers (actors who appear in the song) | optional | no |
 | Audio link | optional | no |
 
-**Person fields:** canonical name (in Devanagari and in Roman), aliases (each tagged with its script, Devanagari, Roman or Hinglish, and its source), and roles.
+**Person fields:** kind (*individual* or *group*), canonical name (in Devanagari and in Roman), aliases (each tagged with its script, Devanagari, Roman or Hinglish, and its source), roles, and, for a group, links to its member persons.
+
+**Field definitions**
+- **Title.** The core field is satisfied by one form, Devanagari or Roman, that meets the status needed for the grade. The other script form is optional. A form produced by the pipeline (for example by transliteration, FR-21) stays **proposed** until a human verifies it, and its status never affects the record's grade.
+- **Release year.** The year of first commercial release of the film or album on which the recording first appeared. It is not the recording date, the film's censor or shooting date, or the year of any re-release or compilation.
+- **Music director/composer.** The credit names the person or group as credited on the original release. A duo or group that is credited as one name (for example Shankar–Jaikishan or Laxmikant–Pyarelal) is a single Person of kind *group*, with member links. It is not split into its members. Group merges and member links follow the person-merge rules (FR-23).
+- **Language.** Informational only. Every record in the collection is in scope whatever its language. Language is never used to include or exclude records, and it does not affect grading, review routing or reporting.
+- **Singers (ordered).** The order is the order credited on the original release. Where no credited order can be found, the order is recorded as *unspecified* rather than guessed. An unspecified order does not by itself lower the grade, but the singers field shows it.
 
 **Requirements**
 - **FR-10** Every field value records:
@@ -120,7 +136,7 @@ Entities:
 - **FR-12** History is append-only. A change creates a new field value version. The old version and the reason for the change stay retrievable.
 - **FR-13** Merges of duplicate recordings, albums or people are reversible. Undoing a merge restores the prior records and their field histories.
 - **FR-14** Original source spellings are always kept as aliases or source values, even when a canonical form is chosen.
-- **FR-15** Both lyrics fields (Roman and Devanagari) and the on-screen performers credit are optional. A record is never downgraded for lacking them. When they are present, they follow the same provenance, status and review rules as any other field.
+- **FR-15** Both lyrics fields (Roman and Devanagari) and the on-screen performers credit are optional. A record is never downgraded for lacking them. When they are present, they follow the same provenance, status and review rules as any other field. A lyrics check that is *not checkable* (FR-32) does not lower the grade either (FR-50).
 
 ## 6. Functional requirements: pipeline
 
@@ -145,7 +161,9 @@ Entities:
 - **FR-31** Routing by class:
   - **Agree**, with confidence at or above P-04: set to **provisionally accepted**.
   - **Conflict**: set to **disputed**; always goes to review.
-  - **Single-source**: stays **proposed**. It goes to review if its confidence is below P-04, or if it is a core field of a long-tail record.
+  - **Single-source**: stays **proposed**. A single-source value is never provisionally accepted, whatever its confidence. A single-source core field can reach the Gold condition only through human verification. Single-source values go to review as follows:
+    - a value with confidence below P-04, or a core field of a long-tail record: normal review routing;
+    - a core field of a popular record with confidence at or above P-04: queued in band 5 of FR-48.
   - **Missing**, core field: set to **unknown** and listed in the coverage report.
 
 ### Lyrics checks
@@ -171,7 +189,7 @@ Entities:
 ### Review queue
 - **FR-40** These items enter the review queue:
   - all **disputed** values (conflicts, failed lyrics checks, audit failures);
-  - **proposed** values that meet the review rule in FR-31;
+  - **proposed** values that meet the review rule in FR-31, including every single-source core field;
   - every person merge;
   - recording and album merges below P-05;
   - baseline-sample items (FR-60);
@@ -196,7 +214,11 @@ Entities:
   - **mark unknown**;
   - **confirm or split** a merge.
 
-  Every action except *mark unknown* requires cited evidence: a source record, an external reference or a short justification. The time spent on each item is logged.
+  Every action except *mark unknown* requires evidence of one of two kinds:
+  - a **citation**: a source record, an external reference (for example film credits, a record sleeve or a published URL);
+  - a **curator assertion**: the curator's own knowledge, with a written justification.
+
+  A value verified on an assertion is tagged *curator assertion*. It is always included in second review (FR-46) once second review is active; until then it is flagged *pending second review*. The time spent on each item is logged.
 
 ### Audit of provisionally accepted values
 - **FR-44** The pipeline draws a risk-weighted sample of **provisionally accepted** values and provisionally applied merges, for **blind** review. The reviewer sees the evidence but not the pipeline's chosen value. The risk weight increases with:
@@ -207,9 +229,10 @@ Entities:
   - the cohort's error rate in earlier audits;
   - the decade's error rate in the baseline sample (FR-60).
 
-  No decade is assumed to be riskier in advance; the baseline data decides. Every cohort receives at least P-07 samples per audit round, or all its values if it has fewer.
+  No decade is assumed to be riskier in advance; the baseline data decides. Every cohort receives at least P-07 samples per audit round, or all its values if it has fewer. Audits check pipeline decisions, not the curator's own, so they run as written while there is one curator.
 - **FR-45** If a cohort's observed error rate in an audit round exceeds P-06, every value in it returns to **proposed** and enters full review. Records that depended on those values lose their grade until the review is complete.
-- **FR-46** A share (P-09) of reviewer decisions is re-reviewed blind by a second reviewer. Disagreements go to an adjudicator. Agreement rates are reported per reviewer and per field.
+- **FR-46** A share (P-09) of reviewer decisions is re-reviewed blind by a second reviewer, plus every decision resting on a curator assertion (FR-43). Disagreements go to an adjudicator. Agreement rates are reported per reviewer and per field.
+  - **While there is one curator (§3), this requirement is suspended.** Every decision is labelled *single-reviewer*. The report shows agreement rates as *not yet available* and states how many decisions are waiting for second review.
 
 ### Feedback
 - **FR-47** Reviewer decisions update the person alias tables and are used by later pipeline runs, so a resolved spelling variant is recognized everywhere it appears. A pipeline rerun never overwrites a human decision. If new source data contradicts a human decision, the field is routed back to review.
@@ -218,9 +241,9 @@ Entities:
 - **FR-48** The product owner sets a weekly curator budget in person-hours (current value: **4 person-hours per week**). Review work is drawn from these priority bands, in order:
   1. conflicts on core fields;
   2. person merges;
-  3. the baseline sample (FR-60), which must be complete before any "after cleanup" figure is reported;
+  3. the baseline sample (FR-60), which must be complete before any "after cleanup" figure is reported. Because the baseline is verified against a frozen snapshot, cleanup in bands 1 and 2 can go ahead before it is complete;
   4. audit samples;
-  5. all other queue items.
+  5. all other queue items, including single-source core fields of popular records (FR-31).
 
   The system estimates the time each band needs from logged review times (FR-43). It reports the projected number of weeks to clear each band. It flags any cohort whose values are provisionally accepted but not yet audited; such values cannot support a Gold grade (FR-50).
 
@@ -228,10 +251,10 @@ Entities:
 
 - **FR-50** Each record is graded after every pipeline run and every review decision.
   - **Gold**, when all of these hold:
-    - every core field is **verified**, or is **provisionally accepted** in a cohort that has passed its latest audit;
+    - every core field is **verified**, or is **provisionally accepted** in a cohort that has passed its latest audit (for title, one script form suffices; see field definitions in §5);
     - no field is **disputed**;
     - no core field is **unknown**;
-    - each lyrics field present has passed its checks (FR-32, FR-36) or been verified;
+    - no lyrics field present has failed its checks (FR-32, FR-36), unless a human has since verified it. A *not checkable* result does not block Gold: the field is shown as *unchecked lyrics* and the reason is recorded;
     - every credited person is a confirmed person entity.
   - **Silver**, when all of these hold:
     - no core field is **disputed**;
@@ -246,15 +269,18 @@ Entities:
 
 ## 9. Quality measurement and reporting
 
-- **FR-60** **Baseline sample.** Before any cleanup decision is applied, a stratified random sample of P-10 records is hand-verified field by field by curators. It is split evenly between popular and long-tail. This sample is the reference for error rates. It is kept apart from the review queue and is not used to tune the pipeline.
-- **FR-61** **Per-field error rate, before and after.** For each core field, the error rate is measured on the baseline sample against the original data (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
-- **FR-62** **Gold share and effort.** The report shows the count and share of records at Gold, Silver and Bronze, and the review time per correction (median and 90th percentile) by item type.
+- **FR-60** **Baseline sample.** Before the first cleanup decision is applied, the system takes a **frozen snapshot** of the original data. The snapshot is never changed during this increment. A stratified random sample of P-10 records, drawn from the snapshot, is hand-verified field by field by curators. It is split evenly between popular and long-tail.
+  - Cleanup can go ahead while the baseline is being verified, because the baseline refers to the snapshot, not the live catalog.
+  - This sample is the reference for error rates. It is kept apart from the review queue and is not used to tune the pipeline.
+  - **Known limitation:** while there is one curator (§3), the same person verifies the baseline and does the cleanup, so the two measures are not independent. The report states this.
+- **FR-61** **Per-field error rate, before and after.** For each core field, the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
+- **FR-62** **Gold share and effort.** The report shows the count and share of records at Gold, Silver and Bronze, and the review time per correction (median and 90th percentile) by item type. It also shows the count and share of verified values that rest on a curator assertion rather than a citation (FR-43).
 - **FR-63** **Calibration.** Confidence values are grouped into bands (proposed: 0.5–0.7, 0.7–0.9, 0.9–0.97, ≥ 0.97). For each band the report shows the claimed confidence next to the accuracy observed in audits and reference samples.
 - **FR-64** **Segmentation and coverage.**
   - Every figure in FR-61 to FR-63 is reported separately for popular and long-tail.
   - No overall figure appears without the segmented figures beside it.
   - The report shows the record count and Gold share per decade (1950s onward), so that uneven coverage is visible.
-- **FR-65** **Audit and reviewer health.** The report lists cohorts audited, cohorts returned to full review, cohorts awaiting audit, and reviewer agreement rates.
+- **FR-65** **Audit and reviewer health.** The report lists cohorts audited, cohorts returned to full review, cohorts awaiting audit, and reviewer agreement rates. While FR-46 is suspended, it shows the share of decisions that are *single-reviewer*, and agreement rates as *not yet available*.
 - **FR-66** **Curator capacity.** The report shows hours used against the weekly budget, the backlog in each priority band of FR-48, and the projected weeks to clear each band.
 
 ## 10. Tunable parameters
@@ -308,12 +334,15 @@ These answer intent open question 2 provisionally. **The product owner has decid
 
 The intent's matching measure (the right record in the top result and the top five, for songs with reference audio) belongs to Increment 2 and is not tested here.
 
+While there is one curator (§3), AC-05 and AC-09 are tested as written: a single-reviewer decision is still a recorded human decision. Tests of second review and reviewer agreement (FR-46) are deferred until a second curator joins.
+
 ## 13. Open questions
 
 1. **Curator capacity versus parameters.** With 4 person-hours a week, the current parameters imply a long timeline. Rough estimates, to be replaced by measured review times (FR-66):
    - The baseline sample alone (P-10: 400 records × 6 core fields, at about 4–5 minutes per record) needs about 30 hours, roughly **8 weeks** of all curator time.
    - The cohort definition (field × source combination × decade × popularity) could produce 100 or more cohorts. At P-07 = 30 values each, one audit round is about **3,000 items**.
    - Until audits complete, provisionally accepted values cannot support Gold, so the Gold share will stay low at first.
+   - Single-source core fields reach Gold only through human verification (FR-31), and much of the long-tail has a single source. The long-tail Gold share is therefore expected to stay low for a long time. This is intended and is reported honestly.
 
    When the thresholds are revisited, the product owner should consider one or more of these options:
    - a smaller baseline;
@@ -323,3 +352,4 @@ The intent's matching measure (the right record in the top result and the top fi
 2. **Popularity signal for P-08.** Which external signal defines popular songs (chart history, streaming or view counts, or curated lists), and how are songs with no signal handled beyond defaulting to long-tail?
 3. **Intent open question 3 (limited availability).** Deferred to the Increment 2 spec; it does not affect Increment 1.
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
+5. **Second curator.** When is a second curator added? Until then, second review and adjudication are suspended (§3, FR-46), and the baseline and the cleanup are done by the same person (FR-60).
