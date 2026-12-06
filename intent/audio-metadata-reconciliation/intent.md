@@ -1,5 +1,5 @@
 # Intent: Hindi song audio-to-metadata reconciliation tool
-Author: Manoj Saxena. Status: draft. Date: 2026-12-03.
+Author: Manoj Saxena. Status: accepted. Date: 2026-12-03.
 
 ## Problem
 Hindi song metadata is messy, noisy and incomplete. Outside the popular songs, it is hard to reliably link a song to its singers, film or album, composers, lyricists, lyrics and other attributes, or to go the other way and find the song from those attributes.
@@ -7,7 +7,7 @@ Hindi song metadata is messy, noisy and incomplete. Outside the popular songs, i
 We hold a collection of song metadata, lyrics for most of those songs, and audio for some of them. The metadata is noisy (spelling variants across Devanagari, Roman and Hinglish, duplicates, conflicting or missing credits) and is not yet trustworthy enough to count as a "golden" dataset. Without a trusted dataset there is no way to measure whether any matching tool works.
 
 ## Proposed outcome
-**Increment 1: a golden catalog.** The metadata collection is cleaned, deduplicated and verified to a defined standard. Every field carries its source and confidence, and each record is graded Gold, Silver or Bronze. Fields where independent sources conflict are always reviewed by a human. Fields where independent sources conflict are always reviewed by a human. Fields where independent sources agree are accepted provisionally, and a risk-weighted sample of them is audited by human reviewers. If the audit finds errors above an agreed threshold, the affected group of records returns to full review.
+**Increment 1: a golden catalog.** The metadata collection is cleaned, deduplicated and verified to a defined standard. Every field carries its source and confidence, and each record is graded Gold, Silver or Bronze. Fields where independent sources conflict are always reviewed by a human. Fields where independent sources agree are accepted provisionally, and a risk-weighted sample of them is audited by human reviewers. If the audit finds errors above an agreed threshold, the affected group of records returns to full review.
 
 **Increment 2: two-way matching.**
 - *Audio to record:* given an audio file, the system returns the best-matching record with a confidence score, or says it cannot tell and shows the top candidates. Songs whose reference audio is available to the system get full audio-based matching. For songs without reference audio, matching is best-effort through lyrics and is labelled as lower confidence.
