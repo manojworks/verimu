@@ -1,5 +1,5 @@
 # Spec: Increment 1, golden catalog
-Author: Manoj Saxena. Status: draft. Date: 2026-12-06.
+Author: Manoj Saxena. Status: accepted. Date: 2026-12-06.
 Implements: [intent.md](intent.md), Increment 1.
 
 This is a functional spec. It says what the system must do and how success is checked. It does not choose technology, storage, models or vendors; those belong in a separate design document.
