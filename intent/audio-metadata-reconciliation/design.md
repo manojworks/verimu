@@ -1,0 +1,669 @@
+# Design: Increment 1, golden catalog
+Author: Manoj Saxena. Status: draft. Date: 2026-12-07.
+Implements: [spec.md](spec.md) (accepted). Intent: [intent.md](intent.md).
+
+This document says **how** Increment 1 will be built: components, storage, data model, algorithms, tools, delivery order and tests. The spec says what the system must do. Requirement IDs (FR, NFR, AC, P) refer to the spec. Where this design adds a rule the spec does not cover, it is listed as a decision for the product owner (§20).
+
+## 1. Starting point and assumptions
+
+### Known facts
+- **Metadata.** About 10,000 songs in a PostgreSQL database on a separate server. The data is noisy. Lyrics are stored in the same tables as the metadata.
+- **Lyrics files.** Two folders of plain text files, one in Roman script and one in Devanagari (Hindi). Each file is named by the primary key of its song's row in the source table. Not every song has lyrics.
+- **Audio.** Audio files sit in raw storage on another server and are **not linked** to any metadata. Some have embedded tags, and some are named after the song title.
+- **People.** One curator, with a budget of 4 person-hours per week (spec §3, FR-48).
+- **Permissions.** All are assumed granted until the Release gate (spec §1, NFR-06).
+
+### Assumptions to confirm
+Each assumption below is a working default. Changing one changes the design only in the sections listed.
+
+| ID | Assumption | Affects |
+|---|---|---|
+| A-1 | Python 3.12 for the pipeline and reporting. The curator app is a browser-based web app served from the catalog server and reached over the VPN (A-3); the curator needs only a web browser. See §11. | all |
+| A-2 | A **new** PostgreSQL 16 database (the *catalog DB*) holds everything we create. The source database and the audio store are only ever read, using read-only credentials. Curator corrections are stored in the catalog DB, never in the sources (§5.5). | §4, §5 |
+| A-3 | One Linux server (the *catalog server*), on the same network as the source database and audio servers, runs the catalog database, the pipeline jobs and models, the curator web app, and report and export generation. It also holds the snapshot copies of the source data and the audio files (A-6). The original sources stay on their own servers and are only read. The curator reaches the app over a VPN. | §4, §11, §16 |
+| A-4 | Open-source models run locally, with pinned versions. A GPU is used if available; without one, audio processing is slower but still works at this scale. | §9 |
+| A-5 | The audio collection is at most about 3,000 files in mixed formats (MP3, M4A, WAV, FLAC). This could increase in future. | §4, §9 |
+| A-6 | The audio files are copied into a content-addressed store on the catalog server, so that a file changed or removed at the source cannot break reproducibility. | §4 |
+
+### Scale
+At 10,000 songs, every dataset except audio fits comfortably in one PostgreSQL instance and in memory. This design therefore avoids distributed tools, job schedulers and message queues. Pipeline stages are ordinary command-line jobs started by hand or by cron.
+
+## 2. Consequences of the starting data
+
+These points shape the rest of the design.
+
+1. **Audio linking is part of Increment 1.** No audio file is linked to a song, so the system must propose links before the audio-based lyrics check (FR-32) can run. Each link is an *audio link* field value with evidence and a status, handled like a recording merge (§9.2, decision D-5).
+2. **Circularity guard.** If an audio file was linked to a song *because* its transcript matched the song's lyrics, that transcript cannot then be used to verify the same lyrics. The audio-based lyrics check counts only when the link stands without transcript evidence: tags, filename or a curator decision (§9.4).
+3. **Lyrics files link deterministically.** A lyrics file links to its song through the primary key in its filename; no matching is needed. These files almost certainly share an origin with the source database, so they join the **unknown-lineage** independence group (FR-02). Agreement between a file and the database never counts as *agree*. Disagreement between them is recorded as a conflict on the lyrics field.
+4. **Independent agreement must come from outside.** The source database, the lyrics files and the audio tags are all in the unknown-lineage group. So *agree* (FR-30) needs MusicBrainz or Wikidata, and those two are not automatically independent of each other (§7.3). For long-tail songs with no external coverage, every core field is single-source and needs human verification (FR-31). The spec already accepts this (spec §13, Q1).
+5. **The popularity signal blocks the baseline sample.** The baseline sample (FR-60) must be split between popular and long-tail songs, so the signal (P-08, spec open question 2) must be chosen before the sample is drawn. The frozen snapshot can be taken before then (decision D-1).
+6. **Curator time is the bottleneck.** Delivery is ordered so the curator can start useful work as early as possible (§18).
+
+## 3. Architecture
+
+```
+            READ-ONLY SOURCES                               CATALOG SERVER (one Linux host)
+ ┌──────────────────────────────┐        ┌──────────────────────────────────────────────────────┐
+ │ Source PostgreSQL (metadata, │        │  Source adapters ──► Raw snapshot store (catalog DB) │
+ │ lyrics columns)              │───────►│        │                 + content-addressed files   │
+ │ Lyrics folders (Roman, Deva) │───────►│        ▼                                             │
+ │ Audio store (raw files)      │───────►│  Pipeline stages (CLI jobs, one run = one run_id)    │
+ │ MusicBrainz API              │───────►│   normalize → resolve → reconcile → audio link →     │
+ │ Wikidata SPARQL              │───────►│   lyrics checks → score → route → grade              │
+ └──────────────────────────────┘        │        │                                             │
+                                         │        ▼                                             │
+                                         │  Catalog DB (append-only history + current views)    │
+                                         │     ▲            │              │                    │
+                                         │     │            ▼              ▼                    │
+                                         │  Curator web app   Audit engine   Report & export    │
+                                         └─────▲────────────────────────────────────────────────┘
+                                               │ VPN
+                                            Curator
+```
+
+**Components**
+
+| Component | Responsibility | Section |
+|---|---|---|
+| Source adapters | Read each source and write an immutable snapshot | §4 |
+| Catalog DB | Entities, append-only field-value history, review, audit, grades, runs | §5 |
+| Normalizer | Script detection, comparison keys, transliteration proposals | §6 |
+| Resolver | External-record linking, duplicate detection, merges | §7 |
+| Reconciler | Per-field agree/conflict/single-source/missing classification and routing | §8 |
+| Audio linker and lyrics checker | Audio inventory, linking, ASR, lyrics checks | §9 |
+| Scorer | Field confidence and calibration | §10 |
+| Curator web app | Review queue, item screen, evidence capture, time logging, accounts, song page and search | §11 |
+| Audit engine | Cohorts, risk-weighted blind sampling, threshold handling | §12 |
+| Grader | Gold/Silver/Bronze with stored reasons | §13 |
+| Reporter | Quality report from SQL views | §14 |
+| Exporter | Versioned catalog export | §15 |
+
+**Code layout** (one repository, one Python package):
+
+```
+src/verimu/
+  adapters/      pg_source, lyrics_files, audio_inventory, musicbrainz, wikidata
+  model/         table definitions, migrations
+  normalize/     script, devanagari, roman, keys, transliterate
+  resolve/       blocking, features, scoring, merges
+  reconcile/     classify, route
+  audio/         link, separate, asr, lyrics_check
+  score/         confidence, calibration
+  review/        queue, web app (routes, templates)
+  audit/         cohorts, sampling
+  grade/
+  report/
+  export/
+  cli.py         one command per pipeline stage
+tests/
+```
+
+**Main libraries (versions pinned at implementation):**
+- SQLAlchemy and Alembic: schema and migrations.
+- psycopg: PostgreSQL access.
+- Typer: command-line interface.
+- FastAPI, Jinja2 and HTMX: the server-rendered curator app.
+- rapidfuzz: string similarity.
+- indic-transliteration: rule-based Devanagari ↔ Roman.
+- mutagen: audio tags.
+- Chromaprint (`fpcalc`): audio fingerprints.
+- Demucs: vocal separation.
+- A Whisper-family ASR model with Hindi support, run with **faster-whisper** (the CTranslate2 runtime), which is several times faster than plain PyTorch, especially on CPU.
+- scikit-learn: isotonic calibration.
+- pytest and Hypothesis: tests.
+
+## 4. Source adapters and snapshots
+Covers FR-01, FR-02, FR-03 and FR-60.
+
+**Snapshots**
+- A **snapshot** is one immutable copy of one source at one time: `source_snapshot(id, source_id, taken_at, adapter_version, record_count, content_hash)`.
+- Every source record is stored as `source_record(id, snapshot_id, source_record_key, payload jsonb, content_hash)`.
+- The triple *(source name, snapshot, source_record_key)* is the spec's **snapshot reference**.
+
+**Adapters**
+
+| Adapter | What it reads | Snapshot content | Source record key |
+|---|---|---|---|
+| `pg_source` | The song metadata tables (and their lyrics columns) over a read-only role | Every row, as JSON | Table name and primary key |
+| `lyrics_files` | Roman folder and Devanagari folder | File text (UTF-8 checked; invalid bytes recorded, not dropped) | Folder and primary key from the filename |
+| `audio_inventory` | Audio store | Path, SHA-256, size, format, duration, embedded tags, Chromaprint fingerprint. The audio itself is copied to `audio/<sha256>` (A-6). | SHA-256 |
+| `musicbrainz` | MusicBrainz web service, queried per candidate and kept to 1 request/second | Each JSON response, with request URL and time | MusicBrainz ID (recording, release group, artist) |
+| `wikidata` | Wikidata SPARQL endpoint | Query results, including statement references | Q-ID and property |
+
+The external sources are queried, not mirrored. About 10,000 songs at a few requests each takes several hours of rate-limited calls, done once per snapshot and fully cached. A MusicBrainz data dump is the fallback if query volume grows.
+
+**Frozen baseline.** The first complete snapshot of `pg_source` and `lyrics_files` is marked `is_frozen_baseline = true`. A database trigger blocks any further insert into a frozen snapshot. FR-60 and FR-61 measure "before" against this snapshot.
+
+**Source registry (FR-02)**
+- The registry is the table `source(id, name, tier, independence_group, usage_notes)`. Every change appends a row to `source_history` with the decision, its evidence and the curator.
+- Initial registry:
+
+| Source | Tier | Independence group |
+|---|---|---|
+| Source PostgreSQL | 3 | unknown-lineage |
+| Lyrics files (Roman) | 3 | unknown-lineage |
+| Lyrics files (Devanagari) | 3 | unknown-lineage |
+| Audio tags and filenames | 3 | unknown-lineage |
+| MusicBrainz | 2 | musicbrainz |
+| Wikidata | 2 | wikidata, decided per statement (§7.3) |
+| Curator | n/a | human decisions are not sources for *agree*; they set *verified* directly |
+
+## 5. Catalog data model
+Covers FR-10 to FR-15, NFR-01 and NFR-02.
+
+### 5.1 Entities
+- `recording(id)`, `work(id)`, `album(id, type)`, `person(id, kind)` and `audio_asset(sha256, …)` carry only identity.
+- `person_member(group_id, member_id)` links a group to its member persons.
+- Every attribute, including names, titles, years, credits and the audio link, is a field value (§5.2). This means one mechanism provides history, provenance and status for everything.
+
+**Credits are field values.** For example, *singers* is one field value whose value is an ordered list of person IDs, plus `order_status`: `credited` or `unspecified` (spec §5, field definitions). Status and review apply to the list as a whole. A `credit` view expands current credit values for queries and export.
+
+### 5.2 Field values (append-only)
+
+Table `field_value`:
+
+| Column | Meaning |
+|---|---|
+| `id` | |
+| `entity_type`, `entity_id`, `field` | which attribute of which entity |
+| `script` | for text: devanagari, roman or mixed |
+| `value` (jsonb) | |
+| `status` | proposed, provisionally_accepted, verified, disputed or unknown |
+| `confidence` | |
+| `method`, `method_version` | how the value was derived |
+| `run_id` | the pipeline run that created it (null for human decisions) |
+| `decision_id` | the human decision that created it (null for pipeline values) |
+| `supersedes_id` | the previous version of the same attribute |
+| `created_at` | |
+
+Related tables:
+- `field_value_source(field_value_id, source_record_id, role)` records which source records support or contradict the value.
+- `field_value_check(field_value_id, check, result, evidence jsonb)` records lyrics and audio checks (pass, fail or not checkable).
+
+**How append-only is enforced**
+- The application's database role has no UPDATE or DELETE rights on history tables. A trigger rejects them anyway, as a second guard.
+- A change inserts a new row with `supersedes_id` pointing to the old one.
+- The **current** value of an attribute is the row that nothing supersedes, exposed as the view `field_value_current`.
+
+**Title.** Title is stored as two attributes, `title_devanagari` and `title_roman`. The grader treats the core field as met if either one meets the required status (spec §5). Values produced by transliteration carry `method = transliteration`, stay *proposed* until a curator verifies them, and are ignored by the grader.
+
+### 5.3 Merges and undo
+- `merge_event(id, entity_type, kind, survivor_id, merged_ids, confidence, evidence, run_id or decision_id, created_at)` records a merge. `kind` is merge, unmerge or split.
+- `entity_redirect` is derived from merge events: each merged ID points to its survivor.
+- Undo (FR-13) is a new `unmerge` event. Redirects are recomputed, and the next reconciliation regroups the source records. No row is deleted.
+- Undoing a pipeline run (NFR-02) is a `revert` run. For every attribute the reverted run changed, it inserts a new version equal to the version before that run, unless a human decision has since superseded it. Human decisions are never reverted by a run.
+
+### 5.4 Review, audit, grading and runs
+
+| Table | Key columns |
+|---|---|
+| `review_item` | `id, kind (conflict, single_source, person_merge, record_merge, audio_link, lyrics_check, baseline, audit, cohort_recheck, link_external, curator_raised), band (1–5), target, created_by_run, state (open, done, superseded)` |
+| `decision` | `id, review_item_id, curator_id, action (accept, enter, reject, unknown, confirm_merge, split_merge), evidence_kind (citation or assertion), citation, justification, seconds_spent, seconds_capped, single_reviewer, created_at` |
+| `cohort` | `id, field, source_combo, decade, segment` |
+| `audit_round` | `id, started_at, seed, parameter_set_id, state` |
+| `audit_sample` | `audit_round_id, field_value_id or merge_event_id, weight, review_item_id, outcome` |
+| `grade` | `recording_id, grade, reasons jsonb, run_id or decision_id, created_at` (append-only) |
+| `parameter_set` | `id, values jsonb (P-01 to P-10, curator budget, scorer weights), created_at, note` |
+| `pipeline_run` | `id, stage, code_sha, parameter_set_id, snapshot_ids, model_versions jsonb, started_at, finished_at, status` |
+| `curator` | `id, name, password_hash, role (curator or adjudicator), active` |
+| `export` | `id, run_id, last_decision_id, schema_version, created_at, manifest` |
+
+### 5.5 Where corrections are stored
+The source database, the lyrics folders and the audio store are read-only inputs (A-2). **The catalog DB is the system of record** for everything Increment 1 produces, including every curator correction.
+
+**A curator correction or addition** is stored in the catalog DB only:
+1. A `decision` row records the action, the curator, the evidence and the time spent.
+2. A new `field_value` row holds the corrected or added value. It has status *verified*, a `decision_id`, and a `supersedes_id` pointing to the previous version, if there was one.
+3. The previous version stays in the history. The current-values view, the song page and the export show the new value, and the record is re-graded (§13).
+
+**A missing attribute.** Supplying a value for a field that is *unknown* or empty works the same way: the decision creates the field's first verified version. The value does not need to exist in any source first.
+
+**Later source snapshots.** The original value remains in the source and comes back as a candidate in later snapshots. The pipeline never overwrites a human decision with it (FR-47, §8 step 5). A later source change that contradicts the decision creates a conflict review item; the decision stays in force until the curator decides again.
+
+**Outputs.** Corrections leave the system only through the versioned export (§15), which Increment 2 builds on. Nothing is written back to the source database in Increment 1 (decision D-7).
+
+## 6. Normalization and transliteration
+Covers FR-14, FR-20 and FR-21.
+
+The comparison key is used only for matching and is never shown as a value (FR-20).
+
+1. **Script detection.** Characters are classified by Unicode block: Devanagari U+0900–U+097F, Basic Latin and Latin-1, and other. A value with characters from both scripts is labelled *mixed*.
+2. **Devanagari normalization:**
+   - NFC normalization;
+   - nukta forms folded to base letters for the comparison key only (क़→क, ज़→ज, फ़→फ);
+   - chandrabindu folded to anusvara;
+   - anusvara and nasal half-consonants folded together;
+   - zero-width joiners and danda punctuation removed.
+3. **Roman and Hinglish normalization:**
+   - lowercase, with diacritics stripped;
+   - punctuation and particles (e.g. "-e-", "'") normalized;
+   - phonetic folding rules applied in a fixed order: doubled vowels and their spellings (aa→a, ee→i, oo→u, ou/au), w→v, z→j, ph→f, doubled consonants reduced, aspirate h after a consonant dropped, final schwa variants (a/aa at word end) folded.
+4. **Cross-script key.** Devanagari text is transliterated to Roman with a rule-based scheme (indic-transliteration, ITRANS-like) and then passed through the same Roman folding. Text in either script therefore produces one comparable key.
+5. **Similarity.** Comparisons use rapidfuzz token-set ratio on the keys. The raw-form distance is kept as a feature, because large spelling distance between agreeing variants is an audit risk factor (FR-44).
+6. **Transliteration proposals (FR-21).** For names and titles that have only one script, the pipeline proposes the other script form. Confidence comes from round-trip agreement: Devanagari → Roman → Devanagari returns the same key. A learned Roman → Devanagari transliterator (for example the AI4Bharat IndicXlit model) can be added later behind the same interface, with its version recorded.
+7. **Original spellings kept (FR-14).** Every source spelling remains in `source_record`. Every distinct spelling of a person's name becomes a proposed alias of that person, tagged with its script and source.
+
+**Test data.** A curated list of known variants, built up from curator decisions, is a permanent regression test. For example: किशोर कुमार / Kishore Kumar / Kishor Kumar; लता मंगेशकर / Lata Mangeshkar / Lata Mangeshker; Shankar–Jaikishan / Shankar Jaikishen.
+
+## 7. Matching and entity resolution
+Covers FR-22, FR-23 and FR-24.
+
+### 7.1 Candidate generation (blocking)
+Candidates are pairs that share a key prefix: title key, plus album key or year ± 1. For persons, candidates share a name key or are close in phonetic edit distance. At 10,000 songs this gives a small candidate set, so it is cheap.
+
+### 7.2 Scoring
+Each candidate pair gets a feature vector:
+- title similarity;
+- album similarity;
+- year difference;
+- credit overlap (Jaccard on person keys);
+- lyrics similarity (first lines, on keys);
+- audio fingerprint match, where both records have linked audio;
+- duration difference.
+
+Version 1 of the score is a **transparent weighted formula**. Its weights are stored in `parameter_set` and documented in the report appendix. Once curator merge decisions accumulate (target: at least 200 labelled pairs), a logistic regression trained on them replaces it, calibrated as in §10. The model version is recorded on every merge proposal.
+
+**Routing (FR-23)**
+- **Person** merges always become `person_merge` review items in band 2.
+- **Recording and album** merges with score at or above P-05 are applied as provisional `merge_event`s and enter the audit population (FR-44).
+- All other merges become `record_merge` review items in band 5.
+
+**Versions, not duplicates (FR-24).** If two recordings share a work (high title and lyrics similarity) but differ in singer set, or in duration by more than 15 %, the pair is labelled a *possible version*. It is never auto-merged; it is sent to review with the label shown.
+
+### 7.3 Linking to MusicBrainz and Wikidata
+External records contribute values only after the catalog record is linked to them.
+
+1. **Search.** For each recording, search MusicBrainz by title (both script keys) plus artist and release-group names. Search Wikidata for the album (film items), and for persons by name and occupation.
+2. **Score** each candidate link with the same features. A link at or above P-05 is *active*. A link below P-05 becomes a `link_external` review item in band 5.
+
+   A wrong link would create false agreement, so only active or curator-confirmed links contribute values. For the same reason, links follow the same rules as merges and enter the audit population.
+3. **Album-level evidence.** Wikidata rarely has individual Hindi songs, but it often has the film: its publication date (P577), composer (P86) and sometimes lyricist. These contribute album-level candidates to the recording's *release year* and *music director* fields.
+   - A film with more than one music director contributes no music director candidate to its songs.
+   - Film release year contributes to release year only for album type *film soundtrack* (spec §5: release year is the first commercial release of the film).
+4. **Independence per value.** A Wikidata statement whose reference says *imported from* MusicBrainz, or cites a MusicBrainz ID as its only reference, is placed in the **musicbrainz** independence group, not wikidata. Statements with no reference are kept in the wikidata group but given tier 3. Two values count as independent only if their groups differ after this check.
+
+## 8. Reconciliation engine
+Covers FR-30 and FR-31.
+
+For each current recording, after merges, and for each field, the engine runs these steps:
+
+1. **Gather candidates.** Collect candidate values from all linked source records, and note each one's independence group (§4, §7.3).
+2. **Compare.** Compare candidates on their comparison keys:
+   - **text fields:** key similarity at or above the field's match threshold (stored in `parameter_set`; initially 0.92 for titles and 0.95 for names);
+   - **year:** exact match;
+   - **credit lists:** equal as *sets* of resolved person IDs. Order is compared separately and sets `order_status`.
+3. **Classify:**
+   - **agree:** at least P-02 distinct independence groups support one value and no group supports another;
+   - **conflict:** two or more groups support different values;
+   - **single-source:** all candidates come from one group (including the unknown-lineage group, however many sources it has);
+   - **missing:** there are no candidates.
+4. **Route** as spec FR-31 says:
+   - **agree** with confidence at or above P-04 → provisionally accepted;
+   - **conflict** → disputed, and a band 1 item if the field is core;
+   - **single-source** → proposed, never provisionally accepted. It becomes a band 5 review item if its confidence is below P-04, or if it is a core field of any record (long-tail by normal routing, popular by the band-5 rule in spec FR-31). A non-core value at or above P-04 stays proposed with no review item;
+   - **missing core field** → unknown, and listed in the coverage view.
+5. **Respect human decisions (FR-47).** If the current value was set by a human decision, the engine never supersedes it. If new source data disagrees with that decision, the engine creates a `conflict` review item linked to the decision and leaves the value alone.
+
+**Rule code.** The rules are one module with a version string. That version is recorded as `method_version` on every value they produce.
+
+## 9. Audio linking and lyrics checks
+Covers FR-32, FR-33, FR-36 and the *audio link* field.
+
+### 9.1 Audio preparation
+For each new audio SHA-256, the pipeline runs these steps once. Results are cached by *(sha256, tool version)*, so reruns never infer again (NFR-03):
+1. Decode to 16 kHz mono WAV, kept in a temporary location.
+2. Compute a Chromaprint fingerprint. Identical or near-identical fingerprints group duplicate audio files, which is evidence for FR-22.
+3. Run **vocal separation** (Demucs) to remove most of the background music. Sung Hindi film audio over full orchestration is hard for ASR without it.
+4. Run **ASR** on the vocal stem with a Whisper-family model run with faster-whisper (§9.6), language fixed to Hindi. The Devanagari transcript is stored with per-segment confidence and model version.
+5. Compute the transcript's comparison key (§6).
+
+### 9.2 Linking audio to recordings
+1. **Tag and filename evidence.** Read title, album, artist and year from the tags. Parse the filename and folder path for title and album, splitting on common separators and removing track numbers and site tags. These become candidates from the *audio tags and filenames* source, which is in the unknown-lineage group.
+2. **Candidate recordings.** Block on title key and score with title, album and artist similarity. This gives `tag_score`.
+3. **Transcript evidence.** For each candidate recording that has lyrics, compare the transcript key with the lyrics key in both scripts. Use a windowed token-overlap score, because ASR on songs drops and repeats lines. This gives `transcript_score`.
+4. **Link confidence.** Combine `tag_score` and `transcript_score` (weights in `parameter_set`). Record which evidence the link rests on.
+5. **Routing** follows the recording-merge rule (D-5):
+   - confidence at or above P-05 → the *audio link* value is provisionally accepted and enters the audit population;
+   - otherwise → an `audio_link` review item in band 5, with an inline player on the item screen.
+
+Audio that matches nothing is listed in the coverage report as *unlinked audio*. Increment 1 does not try to create recordings from it, because enrichment is out of scope.
+
+### 9.3 Lyrics-to-recording check (FR-32, FR-33)
+For each lyrics field present (Roman, Devanagari):
+- **Audio check.** If the recording has an *eligible* audio link (§9.4), compare the transcript with the lyrics. Pass if the windowed overlap is at or above the threshold. Fail if it is below a lower threshold. In between, the result is *not checkable*.
+- **Text check (otherwise).** Check that the title words appear in the lyrics (the opening line or refrain usually contains them), and compare with other lyrics sources for the same recording in either script.
+- **Outcome.** Store the result and its evidence in `field_value_check`. A *fail* sets the lyrics value to disputed and creates a `lyrics_check` review item in band 5, or band 1 if the record is otherwise Gold-eligible.
+
+### 9.4 Circularity guard
+An audio link is **eligible** for the lyrics check only if one of these holds:
+- a curator decision confirmed it; or
+- its confidence *without* `transcript_score` is still at or above P-05.
+
+Otherwise the lyrics check uses the text method. The evidence records which path was used.
+
+### 9.5 Roman ↔ Devanagari consistency (FR-36)
+When both lyrics fields exist, transliterate the Devanagari to a Roman key and compare it with the Roman key line by line, with alignment. A mismatch sets both fields to disputed with the evidence attached. It most often means one of the two files belongs to another song.
+
+Lyrics from the source database and from the files are compared the same way. A disagreement is a conflict between two sources in the same group, so it is recorded as a conflict and sent to review. It is never treated as agreement.
+
+### 9.6 Why audio processing is in Python
+- **Python only coordinates.** The heavy work runs in compiled code:
+  - decoding: FFmpeg (C);
+  - fingerprinting: Chromaprint (C++);
+  - vocal separation: Demucs on PyTorch (C++ and CUDA);
+  - ASR: faster-whisper on CTranslate2 (C++ and CUDA).
+
+  Python's own speed is a negligible share of the run time.
+- **C++ would call the same libraries.** There would be no meaningful speed gain, at the cost of build complexity and slower development.
+- **Go has no comparable machine-learning ecosystem.** It would still have to call into Python or C++.
+- **The models are Python packages.** Demucs, Whisper and the Indic language models (for example AI4Bharat's) are released as Python packages. Using them from another language means converting and tracking the models by hand.
+- **The workload is a small batch.** About 3,000 files (A-5) are processed once and cached. The hardware (D-3) decides the run time, not the language.
+- **When this would change.** A low-latency audio query service in Increment 2 might need a different serving layer. Even then, the first step is to serve the models through an optimized runtime (CTranslate2 or ONNX Runtime) behind Python. A rewrite happens only if measurements show it is needed.
+
+## 10. Confidence scoring and calibration
+Covers FR-34, FR-35 and FR-63.
+
+**Version 1: a rule-based score.** Each field value gets a raw score from a documented formula with weights in `parameter_set`. The inputs are:
+- the number of independent groups agreeing;
+- the best tier among them;
+- the variant distance (penalty);
+- the lyrics and audio check result;
+- the cohort's past audit error rate (penalty, once known).
+
+The formula and its weights appear in the report appendix, so a confidence value can always be explained.
+
+**Calibration.** Labels come from audit outcomes and from the after-cleanup reference sample. Once a field group has at least 100 labels, an isotonic regression maps raw scores to calibrated confidences, and the scorer version changes. Until then, values carry the raw score and the report marks those bands *uncalibrated*.
+
+**Human decisions (FR-35)** carry confidence 1.0 for grading. Their status is verified, and they keep their single-reviewer and assertion flags.
+
+**Calibration report (FR-63).** For each confidence band (0.5–0.7, 0.7–0.9, 0.9–0.97, ≥ 0.97), the report shows the claimed mean, the observed accuracy, the number of labels and a Wilson 95 % interval, split by segment.
+
+## 11. Review service and curator app
+Covers FR-40 to FR-43, FR-48, NFR-04 and NFR-05.
+
+### 11.1 Queue
+All open items sit in `review_item` with a band (FR-48) assigned when the item is created:
+
+| Band | Contents |
+|---|---|
+| 1 | Conflicts on core fields; cohort rechecks of core fields |
+| 2 | Person merges, including group member links |
+| 3 | Baseline sample (FR-60) |
+| 4 | Audit samples |
+| 5 | Everything else: single-source items, record merges below P-05, external links, audio links, lyrics checks, non-core fields |
+
+**Next item.** One SQL query picks the next item, ordered by:
+1. band;
+2. core field before other fields;
+3. records affected, descending;
+4. long-tail before popular;
+5. age.
+
+This is spec FR-41 within FR-48. The curator can also filter by field, decade, person, album and item kind.
+
+**Projection (FR-48, FR-66).** For each band, the median `seconds_spent` of past decisions of the same kind (or a seed estimate before there is data) is multiplied by the open count. That total is divided by the weekly budget to give projected weeks. Cohorts with provisionally accepted values that have no audit yet are listed.
+
+### 11.2 Item screen
+One screen per item, with no other tools needed (NFR-05):
+- the candidate values side by side, in their original scripts (with a Noto Sans Devanagari web font);
+- each candidate's source, tier and snapshot reference, and a link to the source record JSON;
+- the pipeline's classification, confidence and the scorer's main reasons;
+- related records (same album, same people);
+- check results, and the inline audio player for audio items.
+
+**Blind items.** Audit and baseline items hide the pipeline's chosen value and confidence (FR-44).
+
+**Actions** (FR-43): accept, enter, reject, mark unknown, confirm merge, split merge. The evidence form requires one of:
+- **citation**: free text plus an optional URL;
+- **curator assertion**: a required written justification. The item is then tagged *pending second review* while there is one curator.
+
+**New people and albums.** When the curator enters a credit or film/album value, the entry field searches existing persons or albums by comparison key (§6), in either script. If none matches, the curator can create a new one in the same decision:
+- **Person:** canonical name in at least one script, and kind (*individual* or *group*, with member links for a group). Optionally the other script form and aliases.
+- **Album:** name in at least one script, and type (film soundtrack, non-film album or single).
+
+The new entity's identity row and its name field values are written with the same `decision_id`, so they carry the same evidence and history as the credit itself. A person created this way counts as **confirmed** for grading (§13), because a curator has verified its name. The pipeline's duplicate detection (§7) still runs on new entities. If a new person turns out to duplicate an existing one, the merge goes to review like any person merge (FR-23).
+
+**Batch actions** (NFR-05). Only "apply this alias decision to all N credits" is offered. It writes one decision per affected value, with the time spread across them.
+
+**Keyboard shortcuts.** One key per action, plus next item.
+
+### 11.3 Time logging
+`seconds_spent` runs from when the item is opened to when the decision is submitted. Gaps of more than 10 minutes without input are excluded, and the decision is marked `seconds_capped`. Weekly totals feed FR-66 and AC-12.
+
+### 11.4 Accounts and access
+- Local accounts, with argon2 password hashes and server-side sessions.
+- Roles are *curator* and *adjudicator*. The adjudicator role exists but is not assigned while there is one curator.
+- The app listens only on the private network, behind a TLS reverse proxy, and is reached over the VPN.
+- Every decision stores `curator_id` (NFR-04).
+
+### 11.5 One-curator mode
+A configuration flag `second_review_enabled = false` (spec §3, FR-46) has these effects:
+- every decision gets `single_reviewer = true`;
+- no second-review items are created;
+- the report shows agreement rates as *not yet available*, with the count of decisions waiting.
+
+When the flag is turned on, the audit engine draws the P-09 sample from all past single-reviewer decisions, plus every decision resting on a curator assertion.
+
+### 11.6 Song page and curator-raised items
+The queue covers what the pipeline finds. The song page covers what the curator notices for themselves.
+
+**Search.** The curator can search by title, person or album in either script. Queries are matched on comparison keys (§6), so a search for "Kishor Kumar" also finds किशोर कुमार and "Kishore Kumar".
+
+**Song page.** For one recording, the page shows:
+- every field, with its current value, status, confidence and sources;
+- the record's grade and the reasons for it;
+- for each field, a link to its full history (NFR-01).
+
+**Flag or correct.** Each field has a **Flag or correct** button. It creates a `review_item` of kind `curator_raised`:
+- band 1 if the field is a core field, otherwise band 5;
+- the curator can resolve it at once on the normal item screen (§11.2), or leave it in the queue.
+
+There is **no direct edit path**. A correction goes through the same actions, evidence rules (citation or curator assertion), time logging and history as every other decision, so FR-43, FR-47 and NFR-01 hold.
+
+**Effect on audits.** If the corrected value was provisionally accepted, the correction is an error found *outside* the audit sample.
+- It is recorded against the value's cohort as a *reported error*.
+- It is not added to the sampled error rate, because errors found by browsing would bias that rate.
+- Each new reported error triggers an extra audit round for that cohort (§12).
+
+## 12. Audit engine
+Covers FR-44, FR-45 and FR-46.
+
+**Cohorts.** Each provisionally accepted value, and each provisional merge or link, is assigned a cohort key: *field × agreeing-source combination × decade × segment*. Cohort IDs are stable, because each is a hash of its key.
+
+**Audit rounds.** An audit round is started by a command. For each cohort with unaudited members, it:
+1. computes a **risk weight** for each member from the FR-44 factors: long-tail, credit field, variant distance, lowest tier, the cohort's past error rate, and the decade's baseline error rate (all 1.0 until the baseline exists). The multiplier for each factor is stored in `parameter_set`;
+2. draws `min(P-07, cohort size)` members by **weighted sampling without replacement** (Efraimidis–Spirakis), using a random seed stored in `audit_round`, so the draw can be reproduced;
+3. creates blind band-4 review items.
+
+**Outcome.** A curator decision on an audit item is compared with the pipeline value:
+- if it matches, the audit outcome is *correct*;
+- if it differs, the outcome is *error*, and the decision supersedes the value.
+
+**Threshold (FR-45).** When all items of a cohort in a round are done, the engine computes the error rate. If it exceeds P-06, one batch event:
+- supersedes every member's value with a *proposed* copy;
+- creates band 1 items (core fields) or band 5 items (others);
+- triggers a re-grade.
+
+**Reported errors.** A curator-raised correction (§11.6) to a provisionally accepted value is stored as a *reported error* on its cohort, and it starts an extra audit round for that cohort. Reported errors are listed in cohort health (§14). They are never mixed into the sampled error rate.
+
+A cohort *passes* a round when its error rate is at or below P-06. The grader reads the latest pass or fail state.
+
+**Second review (FR-46)** uses the same sampling code with the decisions table as its population. It is disabled while there is one curator (§11.5).
+
+## 13. Grader
+Covers FR-50, FR-51 and FR-52.
+
+**Inputs.** The grader is a pure function of a recording's current field values, its credited persons' confirmation state, and the latest audit state of the cohorts involved. A person counts as **confirmed** when a curator decision has verified its canonical name in at least one script, or confirmed a merge into it.
+
+**Rules.** The function applies spec FR-50 literally:
+- title is satisfied by either script form;
+- a *not checkable* lyrics result never blocks Gold and is shown as *unchecked lyrics*;
+- a provisionally accepted value counts only if its cohort's latest round passed.
+
+**Reasons.** The output is the grade plus `reasons`: a list of the specific values that keep the record from the next grade up, each with field, status and cause.
+
+**When it runs.** Grading runs:
+- incrementally, for the affected records, after every decision;
+- in full, at the end of every pipeline run.
+
+Every grade change appends a row to `grade`.
+
+**Consumers (FR-52).** The export and the report get values only through a view that applies the FR-52 label rule. A value is labelled verified only if its status is verified, or provisionally accepted in a passed cohort. Unknown values are exported as explicit `null` with `status = unknown`.
+
+## 14. Quality reporting
+Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
+
+**Baseline workflow (FR-60, FR-61)**
+1. `verimu baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records (half popular, half long-tail) with a stored seed.
+2. The curator verifies each sampled record field by field, as blind band-3 items. The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
+3. The **before** error rate compares the frozen snapshot's values with the labels.
+4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
+
+**Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the chosen external signal and P-08. It is recomputed only when the signal or P-08 changes, and each change is recorded as a run.
+
+**Report build.**
+- `verimu report` builds the report from SQL views into dated Markdown and HTML files.
+- The template has **no slot for an unsplit figure**: every metric macro takes a segment argument and renders popular and long-tail side by side, with any overall figure placed next to them. This enforces AC-10 structurally.
+
+**Report contents**
+- Per-field before and after error rates, with Wilson intervals.
+- Grade counts and shares.
+- Review time per correction (median and p90) by item kind.
+- Assertion-based verifications: count and share.
+- Calibration table.
+- Decade table: record count and Gold share, 1950s onward.
+- Cohort health: audited, returned, awaiting.
+- Single-reviewer share.
+- Capacity: hours used against budget, backlog per band, projected weeks.
+- Unlinked audio and missing core fields.
+- **Disclosures:** one-curator mode, and the baseline and cleanup having the same reviewer (spec FR-60).
+
+## 15. Export
+Covers FR-53 and AC-11.
+
+`verimu export` writes a directory `exports/<export_id>/` containing:
+- **`manifest.json`**: export ID, schema version, run ID, last decision ID included, `parameter_set` ID, snapshot IDs, code SHA and record counts;
+- **JSON Lines files**: `recordings.jsonl`, `persons.jsonl`, `albums.jsonl`, `works.jsonl`;
+- **JSON Schema files** for each.
+
+Each recording carries its grade and reasons. Each field carries:
+- value;
+- status and its FR-52 label;
+- confidence;
+- method and version;
+- timestamp;
+- sources, as snapshot references;
+- the single-reviewer and assertion flags where they apply.
+
+Rebuilding an export from the same IDs gives byte-identical output (sorted keys, stable ordering). A test checks this.
+
+## 16. Reproducibility and operations
+Covers NFR-01 to NFR-04.
+
+**Reproducibility (NFR-03).** A pipeline run is fully determined by:
+- its snapshot IDs;
+- its `parameter_set`;
+- the code git SHA;
+- its model versions, with model outputs cached by input hash;
+- the human decisions up to a given decision ID.
+
+All random choices use stored seeds, and all iteration orders are sorted. The command `verimu replay <run_id>` reruns a stage into a scratch schema and compares the result.
+
+**Auditability (NFR-01).** The command `verimu history <entity> <field>`, and the same view in the app, prints the supersedes chain with sources, methods, decisions, evidence and times.
+
+**Operations**
+- A nightly `pg_dump` of the catalog DB, kept for 30 days, plus a weekly off-server copy.
+- The content-addressed audio store is backed up once after each inventory.
+- Secrets are kept in an environment file readable only by the service user.
+- Source credentials are read-only and separate from catalog credentials.
+
+**Release gate (NFR-06).** Nothing in Increment 1 is built for it. A release checklist item points to `permissions-tracker.xlsx`.
+
+## 17. Testing strategy
+
+**Kinds of test**
+- **Unit tests:** script detection, normalization, comparison keys (the curated variant list), classification rules, grading rules (a table of cases taken from spec FR-50), band assignment, time capping.
+- **Property tests** (Hypothesis):
+  - history tables reject UPDATE and DELETE;
+  - every random sequence of decisions and reruns leaves human decisions unchanged;
+  - grade is a deterministic function of its inputs.
+- **Pipeline fixture tests:** a small synthetic source database, lyrics folders and audio clips (generated tones plus a few clips of synthesized speech), covering duplicates, versions, conflicts, unknown-lineage agreement and circular audio links.
+- **Database tests:** run against a real PostgreSQL in a container.
+
+**Acceptance checks**
+
+| AC | Automated check |
+|---|---|
+| AC-01, AC-02 | The report builder fails if any core field lacks a before or after figure for either segment, once the baseline is complete. |
+| AC-03 | The report contains grade counts and review time p50/p90 that match direct SQL. |
+| AC-04 | The calibration table is computed; a test fails when an eligible band (≥ 30 labels) is below its lower bound. This is surfaced as a report warning, not a build break. |
+| AC-05 | An SQL query: values whose history contains a conflict classification and whose current status is provisionally accepted or verified without a `decision_id` in the chain. The expected count is zero. |
+| AC-06 | Export validation: every field has a snapshot reference, method and version, timestamp, confidence and status. |
+| AC-07 | A seeded-error cohort fixture: the audit round returns it to proposed, and the affected grades drop. |
+| AC-08 | Export validation: no verified label without evidence, and unknowns are explicit. |
+| AC-09 | An SQL query: no person `merge_event` without a `decision_id`. A rerun test checks human decisions are unchanged. |
+| AC-10 | A template test: rendering any metric without a segment raises an error. A decade table is present. |
+| AC-11 | Load the export with a separate reader against the JSON Schemas, and check record and field counts against the database. |
+| AC-12 | Weekly capacity totals equal the sum of logged `seconds_spent`. A queue test checks band order. |
+
+## 18. Delivery milestones
+The milestones are ordered so the curator, the scarcest resource, can start useful work early.
+
+| Milestone | Delivers | Curator can |
+|---|---|---|
+| **M1 Foundations** | Catalog DB schema with append-only guards. Source registry. `pg_source` and `lyrics_files` adapters. Frozen snapshot. Curator app skeleton: login, item screen, evidence form, time logging, song page and search (§11.6). Baseline draw (once D-1 is decided). | Start the baseline sample (band 3). |
+| **M2 Normalize and reconcile** | Normalizer and transliteration proposals. MusicBrainz and Wikidata adapters with external linking. Reconciler and routing. Scorer v1. Queue bands 1 and 5. | Resolve core conflicts (band 1). |
+| **M3 Entity resolution** | Duplicate detection, person and group merges, version detection, merge undo, alias feedback (FR-47). | Confirm person merges (band 2). |
+| **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR, audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
+| **M5 Audit, grade, report, export** | Cohorts and audit rounds, grader, quality report, export, replay, calibration (once labels exist). | Do audit samples (band 4). |
+
+**Overlap.** M2 work can start alongside M1, because the baseline is measured against the frozen snapshot (spec FR-48, band 3). The grader can show provisional grades from M2 onward, but Gold needs audits (M5) or human verification.
+
+## 19. Traceability
+
+| Spec item | Design section |
+|---|---|
+| FR-01, FR-02, FR-03 | §4, §7.3 |
+| FR-10 to FR-15 | §5 |
+| FR-20, FR-21 | §6 |
+| FR-22, FR-23, FR-24 | §7 |
+| FR-30, FR-31 | §8 |
+| FR-32, FR-33, FR-36 | §9 |
+| FR-34, FR-35 | §10 |
+| FR-40 to FR-43 | §11, including §11.6 (curator-raised items) |
+| FR-44, FR-45, FR-46 | §12, §11.5 |
+| FR-47 | §8 (step 5), §6 (aliases) |
+| FR-48 | §11.1 |
+| FR-50 to FR-52 | §13 |
+| FR-53 | §15 |
+| FR-60 to FR-66 | §14, §10, §11.1 |
+| NFR-01, NFR-02, NFR-03 | §5.2, §5.3, §16 |
+| NFR-04 | §11.4 |
+| NFR-05 | §11.2 |
+| NFR-06 | §16 |
+| AC-01 to AC-12 | §17 |
+| P-01 to P-10, curator budget | `parameter_set` (§5.4) |
+
+## 20. Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| Wrong external links create false agreement | Wrong values reach *provisionally accepted* | Links need P-05 or a curator, are audited like merges, and give album-level evidence only for single-composer films (§7.3). |
+| MusicBrainz and Wikidata share lineage | Agreement is counted twice | Independence is decided per statement from Wikidata references (§7.3). |
+| ASR on sung Hindi with orchestration is weak | Few audio links and few audio lyrics checks | Vocal separation, windowed overlap scoring, and a *not checkable* outcome that never blocks Gold. Results are reported as coverage. |
+| Audio filenames and tags are poor | Many audio files stay unlinked | Transcript evidence can still propose links for review. Unlinked audio is reported, not forced. |
+| Thin external coverage of long-tail songs | Long-tail stays single-source, and the Gold share stays low | Expected and reported honestly (spec §13, Q1). Queue ordering prefers long-tail inside each band. |
+| Curator capacity (4 h/week) | Long timeline | Curator-first milestones, one-screen items, batch alias decisions, projections in every report. |
+| Source database changes during the increment | Snapshot drift | All reads go through snapshots, and "before" is fixed to the frozen snapshot. |
+
+## 21. Decisions needed
+
+| ID | Decision | Needed by | Proposal |
+|---|---|---|---|
+| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use an external, citable signal for the full 1950s-to-today range, for example video or streaming view counts, combined with historical chart lists for older songs. Songs with no signal are long-tail. |
+| D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | As assumed. |
+| D-3 | Is a GPU available on the catalog server? | M4 | Optional. Without one, ASR on about 3,000 files (A-5) takes roughly a day or two rather than hours. It runs once per file and is cached, so later additions are processed incrementally. |
+| D-4 | Audio formats and total size (A-6). The count is known: about 3,000 files, which may grow (A-5). | M4 | Copy into the content-addressed store if size allows. Otherwise store hashes and read from the source in place. |
+| D-5 | **Rule for audio links**, which the spec does not state explicitly. | M4 | Treat as a recording merge: provisionally accepted and audited at or above P-05, otherwise reviewed in band 5. The circularity guard (§9.4) applies. |
+| D-6 | Lyrics files and database lyrics disagree. Which wins for display once a curator has not yet decided? | M2 | Neither: the field is disputed until reviewed, as FR-31 says. Listed here only so the volume can be watched. |
+| D-7 | **Write-back to the source database.** Should curator corrections ever be written back to the original database, for other systems that still use it? | Before Increment 2 | No, for Increment 1. The catalog DB is the system of record, and the versioned export (§15) is the only output. A write-back, if needed later, can be built from the export without changing this design. |
