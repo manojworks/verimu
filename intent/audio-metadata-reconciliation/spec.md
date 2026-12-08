@@ -53,10 +53,15 @@ This catalog is the trusted base that Increment 2 (two-way matching) is built an
 | **Release (milestone)** | The first time catalog data is made available to registered end users. This happens in Increment 2 at the earliest. "Release" is used only in this sense in this spec. |
 
 **Popular and long-tail songs.** Every quality figure is reported separately for these two segments.
-- **Popular** songs are the widely known ones: the top 10 % of recordings (P-08) ranked by a popularity signal. They tend to appear in many sources, are well documented, and errors in them are quickly noticed.
+- **Popular** songs are the widely known ones: the top 10 % of recordings **within each decade** (P-08), ranked by how many curated lists they appear on. They tend to appear in many sources, are well documented, and errors in them are quickly noticed.
 - **Long-tail** songs are all the others: lesser-known songs from smaller films, non-film albums and less-remembered artists. They usually have fewer and weaker sources, and errors are expected to cluster there.
 - **Why the split matters.** Popular songs dominate any single overall accuracy figure, so an overall figure can look good while long-tail data stays poor. The intent requires that unevenness to be visible.
-- **Where the signal comes from.** The popularity signal must come from outside the sources used for grading, so that it does not simply mirror data quality. Examples: chart history (such as Binaca Geetmala countdowns), streaming or view counts, or appearance in curated "greatest hits" lists. The signal is still to be chosen (open question 2).
+- **Where the signal comes from.** The popularity signal must come from outside the sources used for grading, so that it does not simply mirror data quality. Proposed, pending product owner sign-off (open question 2):
+  - The signal is the number of independent curated lists a song appears on.
+  - Two kinds of list are used: **nostalgia anthologies** and **radio programme lists**.
+  - View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s).
+  - Lists are used only for popularity. They are never sources for field values or for agreement.
+  - Details are in [design.md](design.md) §14.1.
 - **Songs with no signal** are long-tail.
 
 ## 3. Actors and roles
@@ -296,7 +301,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 | P-05 | Confidence for provisionally applying a recording or album merge | 0.97 |
 | P-06 | Cohort audit error threshold that triggers full review | 2 % observed error in an audit round |
 | P-07 | Minimum audit sample per cohort per round | 30 values |
-| P-08 | Popular / long-tail cut | top 10 % by an external popularity signal |
+| P-08 | Popular / long-tail cut | top 10 % per decade by number of curated lists (nostalgia anthologies, radio programme lists); a recording on two or more lists is popular; no list = long-tail (proposed, pending product owner sign-off) |
 | P-09 | Share of reviewer decisions second-reviewed | 10 % |
 | P-10 | Baseline reference sample size | 400 records (200 popular, 200 long-tail) |
 | — | Weekly curator budget (FR-48) | 4 person-hours |
@@ -349,7 +354,7 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
    - coarser cohorts (for example, field × decade × popularity);
    - a smaller P-07;
    - a larger curator budget.
-2. **Popularity signal for P-08.** Which external signal defines popular songs (chart history, streaming or view counts, or curated lists), and how are songs with no signal handled beyond defaulting to long-tail?
+2. **Popularity signal for P-08.** **Proposed resolution, pending product owner sign-off:** curated lists, as defined in §2 and [design.md](design.md) §14.1. Still open: the product owner approves the final set of lists.
 3. **Intent open question 3 (limited availability).** Deferred to the Increment 2 spec; it does not affect Increment 1.
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
 5. **Second curator.** When is a second curator added? Until then, second review and adjudication are suspended (§3, FR-46), and the baseline and the cleanup are done by the same person (FR-60).
