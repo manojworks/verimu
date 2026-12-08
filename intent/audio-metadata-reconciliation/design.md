@@ -147,6 +147,7 @@ The external sources are queried, not mirrored. About 10,000 songs at a few requ
 | MusicBrainz | 2 | musicbrainz |
 | Wikidata | 2 | wikidata, decided per statement (§7.3) |
 | Curator | n/a | human decisions are not sources for *agree*; they set *verified* directly |
+| Curated popularity lists (§14.1) | n/a | **popularity only**: never field-value candidates, never count toward *agree* |
 
 ## 5. Catalog data model
 Covers FR-10 to FR-15, NFR-01 and NFR-02.
@@ -505,7 +506,39 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
 
-**Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the chosen external signal and P-08. It is recomputed only when the signal or P-08 changes, and each change is recorded as a run.
+**Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the popularity signal and P-08 as described below. It is recomputed only when the lists or P-08 change, and each change is recorded as a run.
+
+### 14.1 Popularity from curated lists (proposed answer to D-1)
+There is no agreed single popularity metric. View counts and chart history are skewed for the target users, who were born between the 1970s and the 1990s: view counts favour recent songs and remixes, and chart history thins out after the early 1990s. The proposal is to measure popularity by **how many independent curated lists a song appears on**.
+
+**1. Choose the lists.** Use at least five lists, from different kinds of publisher, chosen to reflect what the target users grew up with. That means mainly 1980s–2000s songs, plus the 1950s–70s classics heard at home and on radio. Candidate kinds:
+- nostalgia anthologies: the song sets preloaded on retro music players, and box sets aimed at this age group;
+- award nominations for best song, best playback singer and best lyrics, decade by decade;
+- "greatest Hindi film songs" books and magazine features;
+- streaming services' **editorial** playlists, such as "80s Bollywood" (curated by editors, not generated from play counts);
+- radio programme lists, such as long-running classic-song programmes.
+
+Lists from the same publisher count as one list. The product owner approves the final set of lists.
+
+**2. Snapshot the lists.** Each list is ingested as a source snapshot (§4), with publisher, date and entries (title, film or album, year where given). Prefer lists that give both title and film, since matching is much more reliable. In the source registry (§4) each list has the usage note **popularity only**:
+- list entries are never candidates for any field value;
+- lists never count toward *agree*;
+- this keeps the popularity signal separate from the sources used for grading, as the spec requires.
+
+**3. Match list entries to recordings.** Use the same blocking and scoring as external linking (§7). Matches at or above P-05 are applied automatically. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
+
+**4. Score.** A recording's popularity score is the number of distinct lists it appears on.
+
+**5. Cut within each decade.** Within each decade (by release year), recordings in the top P-08 share by score are **popular**. A per-decade cut keeps one era from crowding out another.
+- **Ties at the boundary:** every recording on at least two lists is popular, even if that takes a decade slightly past P-08.
+- **No list:** a recording on no list is long-tail (spec §2).
+- **Unknown year:** a recording whose release year is unknown is cut against the whole catalog instead of a decade.
+
+**6. Disclose.** The report names the lists used and shows, per decade, how many recordings each list matched. It states the known bias: curated lists favour famous singers and composers.
+
+**Effect on parameters.** This changes P-08 from "top 10 % by an external popularity signal" to "top 10 % per decade by number of curated lists". The product owner signs off on that change.
+
+**Effort.** Collecting the lists is a one-off task of a few hours, which needs no curator time. Ambiguous matches cost curator time in band 5, so lists without film names should be avoided.
 
 **Report build.**
 - `verimu report` builds the report from SQL views into dated Markdown and HTML files.
@@ -646,7 +679,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 | ID | Decision | Needed by | Proposal |
 |---|---|---|---|
-| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use an external, citable signal for the full 1950s-to-today range, for example video or streaming view counts, combined with historical chart lists for older songs. Songs with no signal are long-tail. |
+| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use **curated lists** (§14.1): a song's score is the number of independent curated lists it appears on, and "popular" is the top P-08 share within each decade. Songs on no list are long-tail. View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s). Needs product owner sign-off on the lists and on the revised P-08. |
 | D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | As assumed. |
 | D-3 | Is a GPU available on the catalog server? | M4 | Optional. Without one, ASR on about 3,000 files (A-5) takes roughly a day or two rather than hours. It runs once per file and is cached, so later additions are processed incrementally. |
 | D-4 | Audio formats and total size (A-6). The count is known: about 3,000 files, which may grow (A-5). | M4 | Copy into the content-addressed store if size allows. Otherwise store hashes and read from the source in place. |
