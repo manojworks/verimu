@@ -511,14 +511,17 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 ### 14.1 Popularity from curated lists (proposed answer to D-1)
 There is no agreed single popularity metric. View counts and chart history are skewed for the target users, who were born between the 1970s and the 1990s: view counts favour recent songs and remixes, and chart history thins out after the early 1990s. The proposal is to measure popularity by **how many independent curated lists a song appears on**.
 
-**1. Choose the lists.** Use at least five lists, from different kinds of publisher, chosen to reflect what the target users grew up with. That means mainly 1980s–2000s songs, plus the 1950s–70s classics heard at home and on radio. Candidate kinds:
-- nostalgia anthologies: the song sets preloaded on retro music players, and box sets aimed at this age group;
-- award nominations for best song, best playback singer and best lyrics, decade by decade;
-- "greatest Hindi film songs" books and magazine features;
-- streaming services' **editorial** playlists, such as "80s Bollywood" (curated by editors, not generated from play counts);
-- radio programme lists, such as long-running classic-song programmes.
+**1. Choose the lists.** The product owner has chosen two kinds of list, because they reflect what the target users grew up with (mainly 1980s–2000s songs, plus the 1950s–70s classics heard at home and on radio):
+- **nostalgia anthologies:** the song sets preloaded on retro music players, and box sets aimed at this age group;
+- **radio programme lists:** the songs played on long-running film-song and classic-song radio programmes.
 
-Lists from the same publisher count as one list. The product owner approves the final set of lists.
+Other kinds of list (award nominations, books and magazine features, streaming playlists) are not used.
+
+Rules for the set of lists:
+- Use several lists of each kind, so no single editor or programme dominates. The aim is at least five lists in total.
+- Lists from the same publisher or broadcaster count as one list.
+- Each kind of list has its own slant: anthologies favour the best-known hits of each era, and radio lists favour what was broadcast most. The report shows each song's count from each kind separately as well as the total.
+- The product owner approves the final set of lists.
 
 **2. Snapshot the lists.** Each list is ingested as a source snapshot (§4), with publisher, date and entries (title, film or album, year where given). Prefer lists that give both title and film, since matching is much more reliable. In the source registry (§4) each list has the usage note **popularity only**:
 - list entries are never candidates for any field value;
@@ -679,7 +682,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 | ID | Decision | Needed by | Proposal |
 |---|---|---|---|
-| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use **curated lists** (§14.1): a song's score is the number of independent curated lists it appears on, and "popular" is the top P-08 share within each decade. Songs on no list are long-tail. View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s). Needs product owner sign-off on the lists and on the revised P-08. |
+| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use **curated lists** (§14.1) of two kinds chosen by the product owner, nostalgia anthologies and radio programme lists: a song's score is the number of independent curated lists it appears on, and "popular" is the top P-08 share within each decade. Songs on no list are long-tail. View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s). Needs product owner sign-off on the lists and on the revised P-08. |
 | D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | As assumed. |
 | D-3 | Is a GPU available on the catalog server? | M4 | Optional. Without one, ASR on about 3,000 files (A-5) takes roughly a day or two rather than hours. It runs once per file and is cached, so later additions are processed incrementally. |
 | D-4 | Audio formats and total size (A-6). The count is known: about 3,000 files, which may grow (A-5). | M4 | Copy into the content-addressed store if size allows. Otherwise store hashes and read from the source in place. |
