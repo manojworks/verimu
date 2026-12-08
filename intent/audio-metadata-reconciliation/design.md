@@ -18,9 +18,9 @@ Each assumption below is a working default. Changing one changes the design only
 
 | ID | Assumption | Affects |
 |---|---|---|
-| A-1 | Python 3.12 for the pipeline and reporting. The curator app is a browser-based web app served from the catalog server and reached over the VPN (A-3); the curator needs only a web browser. See §11. | all |
+| A-1 | Python 3.12 for the pipeline and reporting. The curator app is a browser-based web app served from the catalog server and reached from the local network (A-3); the curator needs only a web browser. See §11. | all |
 | A-2 | A **new** PostgreSQL 16 database (the *catalog DB*) holds everything we create. The source database and the audio store are only ever read, using read-only credentials. Curator corrections are stored in the catalog DB, never in the sources (§5.5). | §4, §5 |
-| A-3 | One Linux server (the *catalog server*), on the same network as the source database and audio servers, runs the catalog database, the pipeline jobs and models, the curator web app, and report and export generation. It also holds the snapshot copies of the source data and the audio files (A-6). The original sources stay on their own servers and are only read. The curator reaches the app over a VPN. | §4, §11, §16 |
+| A-3 | One Linux server (the *catalog server*), on the same network as the source database and audio servers, runs the catalog database, the pipeline jobs and models, the curator web app, and report and export generation. It also holds the snapshot copies of the source data and the audio files (A-6). The original sources stay on their own servers and are only read. Curators reach the app from the local area network; it is not exposed to the internet. | §4, §11, §16 |
 | A-4 | Open-source models run locally, with pinned versions. A GPU is used if available; without one, audio processing is slower but still works at this scale. | §9 |
 | A-5 | The audio collection is at most about 3,000 files in mixed formats (MP3, M4A, WAV, FLAC). This could increase in future. | §4, §9 |
 | A-6 | The audio files are copied into a content-addressed store on the catalog server, so that a file changed or removed at the source cannot break reproducibility. | §4 |
@@ -57,7 +57,7 @@ These points shape the rest of the design.
                                          │     │            ▼              ▼                    │
                                          │  Curator web app   Audit engine   Report & export    │
                                          └─────▲────────────────────────────────────────────────┘
-                                               │ VPN
+                                               │ LAN
                                             Curator
 ```
 
@@ -346,20 +346,6 @@ When both lyrics fields exist, transliterate the Devanagari to a Roman key and c
 
 Lyrics from the source database and from the files are compared the same way. A disagreement is a conflict between two sources in the same group, so it is recorded as a conflict and sent to review. It is never treated as agreement.
 
-### 9.6 Why audio processing is in Python
-- **Python only coordinates.** The heavy work runs in compiled code:
-  - decoding: FFmpeg (C);
-  - fingerprinting: Chromaprint (C++);
-  - vocal separation: Demucs on PyTorch (C++ and CUDA);
-  - ASR: faster-whisper on CTranslate2 (C++ and CUDA).
-
-  Python's own speed is a negligible share of the run time.
-- **C++ would call the same libraries.** There would be no meaningful speed gain, at the cost of build complexity and slower development.
-- **Go has no comparable machine-learning ecosystem.** It would still have to call into Python or C++.
-- **The models are Python packages.** Demucs, Whisper and the Indic language models (for example AI4Bharat's) are released as Python packages. Using them from another language means converting and tracking the models by hand.
-- **The workload is a small batch.** About 3,000 files (A-5) are processed once and cached. The hardware (D-3) decides the run time, not the language.
-- **When this would change.** A low-latency audio query service in Increment 2 might need a different serving layer. Even then, the first step is to serve the models through an optimized runtime (CTranslate2 or ONNX Runtime) behind Python. A rewrite happens only if measurements show it is needed.
-
 ## 10. Confidence scoring and calibration
 Covers FR-34, FR-35 and FR-63.
 
@@ -433,7 +419,7 @@ The new entity's identity row and its name field values are written with the sam
 ### 11.4 Accounts and access
 - Local accounts, with argon2 password hashes and server-side sessions.
 - Roles are *curator* and *adjudicator*. The adjudicator role exists but is not assigned while there is one curator.
-- The app listens only on the private network, behind a TLS reverse proxy, and is reached over the VPN.
+- The app listens only on the local area network and is not reachable from the internet. It stays behind a TLS reverse proxy, so passwords are not sent in clear text on the LAN.
 - Every decision stores `curator_id` (NFR-04).
 
 ### 11.5 One-curator mode
