@@ -71,13 +71,13 @@ This catalog is the trusted base that Increment 2 (two-way matching) is built an
 | **Pipeline** (automated steps) | Ingests, normalizes, proposes matches and merges, compares sources, scores confidence, routes work to review, computes grades and reports. | Proposes and flags only. Never sets a value to *verified*. Sets *provisionally accepted* only under FR-31 and FR-23. |
 | **Curator / reviewer** | Music enthusiast who resolves review-queue items, baseline-sample items and audit items, citing evidence. | Cannot second-review their own decision. |
 | **Adjudicator** | Senior curator who settles reviewer disagreements and cohort escalations. | Decisions stand unless new evidence appears. Role suspended while there is one curator (see below). |
+| **Product owner** | Accepts this spec, confirms or changes the parameters in §10, sets the curator budget, and accepts the quality report. | |
 
 **Current staffing.** There is currently **one curator**, who uses the whole weekly budget (FR-48). Until a second curator joins:
 - second review (FR-46) and the adjudicator role are **suspended**;
 - every human decision is labelled **single-reviewer**, and the quality report says so.
 
 Once a second curator joins, the suspended rules apply from then on. Single-reviewer decisions made earlier are eligible for the FR-46 second-review sample.
-| **Product owner** | Accepts this spec, confirms or changes the parameters in §10, sets the curator budget, and accepts the quality report. | |
 
 ## 4. Sources
 
