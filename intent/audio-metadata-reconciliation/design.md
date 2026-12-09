@@ -84,7 +84,9 @@ The vocal separation and ASR steps of the audio stage run on a separate **audio 
 
 ```
 src/verimu/
-  adapters/      pg_source, lyrics_files, audio_inventory, musicbrainz, wikidata
+  adapters/      pg_source, lyrics_files, audio_inventory, musicbrainz, wikidata,
+                 popularity_lists
+  seed/          seed values from the source snapshots (§5.6)
   model/         table definitions, migrations
   normalize/     script, devanagari, roman, keys, transliterate
   resolve/       blocking, features, scoring, merges
@@ -126,15 +128,22 @@ Covers FR-01, FR-02, FR-03 and FR-60.
 
 | Adapter | What it reads | Snapshot content | Source record key |
 |---|---|---|---|
-| `pg_source` | The song metadata tables (and their lyrics columns) over a read-only role | Every row, as JSON | Table name and primary key |
+| `pg_source` | The song metadata tables (and their lyrics columns) over a read-only role, in one REPEATABLE READ transaction so the snapshot is consistent | Every row, as JSON, ordered by primary key | Table name and primary key |
 | `lyrics_files` | Roman folder and Devanagari folder | File text (UTF-8 checked; invalid bytes recorded, not dropped) | Folder and primary key from the filename |
 | `audio_inventory` | Audio store | Path, SHA-256, size, format, duration, embedded tags, Chromaprint fingerprint. The audio itself is copied to `audio/<sha256>` (A-6). | SHA-256 |
 | `musicbrainz` | MusicBrainz web service, queried per candidate and kept to 1 request/second | Each JSON response, with request URL and time | MusicBrainz ID (recording, release group, artist) |
 | `wikidata` | Wikidata SPARQL endpoint | Query results, including statement references | Q-ID and property |
+| `popularity_lists` | A spreadsheet template the product owner fills in, one row per list entry: list, publisher, kind, date, title, film, year (§14.1) | Each list's entries, one snapshot per list | List ID and entry number |
+
+**Source survey and mapping (G-7).** The source database's schema is not documented. Before the first ingest, `verimu survey pg` reads it with the read-only role and reports tables, columns, types, primary keys, row counts, null rates, encoding problems and which columns hold lyrics. It writes a draft `config/source_mapping.yaml`, which maps source columns to catalog fields. The mapping is reviewed by hand before the seed (§5.6) runs, and its version is recorded on every seeded value.
 
 The external sources are queried, not mirrored. About 10,000 songs at a few requests each takes several hours of rate-limited calls, done once per snapshot and fully cached. A MusicBrainz data dump is the fallback if query volume grows.
 
-**Frozen baseline.** The first complete snapshot of `pg_source` and `lyrics_files` is marked `is_frozen_baseline = true`. A database trigger blocks any further insert into a frozen snapshot. FR-60 and FR-61 measure "before" against this snapshot.
+**Closed snapshots.** When an adapter finishes, it writes the record count and content hash and closes the snapshot. A database trigger blocks any further insert into a closed snapshot, so every snapshot is immutable.
+
+**Frozen baseline.** `verimu snapshot freeze` marks the first complete snapshot of `pg_source` and of each lyrics folder as `is_frozen_baseline = true`. It refuses if a frozen baseline already exists or if any of these snapshots is not closed. FR-60 and FR-61 measure "before" against this snapshot.
+
+**Freeze before the first decision (G-9).** FR-60 requires the frozen snapshot to exist before the first cleanup decision. A trigger on `decision` rejects any decision that creates a field value while no frozen baseline exists.
 
 **Source registry (FR-02)**
 - The registry is the table `source(id, name, tier, independence_group, usage_notes)`. Every change appends a row to `source_history` with the decision, its evidence and the curator.
@@ -183,8 +192,12 @@ Related tables:
 - `field_value_source(field_value_id, source_record_id, role)` records which source records support or contradict the value.
 - `field_value_check(field_value_id, check, result, evidence jsonb)` records lyrics and audio checks (pass, fail or not checkable).
 
+**History tables and working tables (G-6)**
+- **History tables** are append-only: `source_history`, `source_snapshot` (once closed), `source_record`, `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade` and `baseline_label`.
+- **Working tables** may change: `review_item` (its `state` moves from open to done or superseded), `curator`, and the session table. Their changes need no history, because every outcome that matters is recorded in a history table: a review item is closed by a `decision` row.
+
 **How append-only is enforced**
-- The application's database role has no UPDATE or DELETE rights on history tables. A trigger rejects them anyway, as a second guard.
+- Migrations run as an owner role. The application's database role has no UPDATE or DELETE rights on history tables. A trigger rejects them anyway, as a second guard.
 - A change inserts a new row with `supersedes_id` pointing to the old one.
 - The **current** value of an attribute is the row that nothing supersedes, exposed as the view `field_value_current`.
 
@@ -210,6 +223,10 @@ Related tables:
 | `pipeline_run` | `id, stage, code_sha, parameter_set_id, snapshot_ids, model_versions jsonb, started_at, finished_at, status` |
 | `curator` | `id, name, password_hash, role (curator or adjudicator), active` |
 | `export` | `id, run_id, last_decision_id, schema_version, created_at, manifest` |
+| `baseline_sample` | `id, seed, drawn_at, parameter_set_id, kind (initial or fresh)` |
+| `baseline_member` | `sample_id, recording_id, source_record_id, segment, decade, review_item_id` |
+| `baseline_label` | `member_id, field, value, evidence_kind, citation, justification, decision_id, created_at` (append-only; G-5) |
+| `popularity_match` | `list_entry_record_id, recording_id, score, run_id or decision_id` |
 
 ### 5.5 Where corrections are stored
 The source database, the lyrics folders and the audio store are read-only inputs (A-2). **The catalog DB is the system of record** for everything Increment 1 produces, including every curator correction.
@@ -225,10 +242,27 @@ The source database, the lyrics folders and the audio store are read-only inputs
 
 **Outputs.** Corrections leave the system only through the versioned export (§15), which Increment 2 builds on. Nothing is written back to the source database in Increment 1 (decision D-7).
 
+### 5.6 Seed values (G-1, G-3)
+The song page, search and curator-raised items (§11.6) are delivered in M1, but the reconciler (§8) that normally creates catalog values arrives in M2. A **seed** stage fills the gap.
+
+`verimu seed` reads the frozen `pg_source` and lyrics snapshots through the reviewed mapping (§4) and:
+- creates one recording per source song row, and one album per distinct album or film value;
+- creates **one person per distinct raw spelling** of a name, after NFC normalization and whitespace trimming. Nothing is merged, because person merges must always be reviewed (FR-23); M3 proposes the merges;
+- writes each mapped column as a *proposed* field value with `method = source_seed`, the mapping version as `method_version`, and a `field_value_source` row pointing to its source record;
+- takes lyrics from both the database columns and the files, as separate candidates;
+- stores comparison keys (§6) for titles, albums and person names, so search can use them.
+
+**Rules**
+- Seed values are always *proposed*. The seed never classifies, routes or grades anything.
+- The seed is idempotent: rerunning it on the same snapshots creates nothing new.
+- From M2, the reconciler supersedes seed values in the normal way. A seed value that a curator has already corrected is a human decision, so the reconciler never overwrites it (§8 step 5).
+
 ## 6. Normalization and transliteration
 Covers FR-14, FR-20 and FR-21.
 
 The comparison key is used only for matching and is never shown as a value (FR-20).
+
+**Delivery (G-2).** Steps 1 to 5 are delivered in M1, because search (§11.6), the seed (§5.6) and popularity-list matching (§14.1) need comparison keys. Step 6, transliteration proposals, stays in M2.
 
 1. **Script detection.** Characters are classified by Unicode block: Devanagari U+0900–U+097F, Basic Latin and Latin-1, and other. A value with characters from both scripts is labelled *mixed*.
 2. **Devanagari normalization:**
@@ -421,6 +455,11 @@ One screen per item, with no other tools needed (NFR-05):
 
 **Blind items.** Audit and baseline items hide the pipeline's chosen value and confidence (FR-44).
 
+**Baseline items (G-5).** There is one baseline item per sampled record, not one per field, so the curator researches a song once.
+- The screen shows an **identity anchor** from the frozen snapshot: the title, the film or album, and the first line of the lyrics. This tells the curator which song it is.
+- The curator confirms or corrects the title and the film or album, and enters the other four core fields (release year, singers, music director, lyricist) from their own research. The snapshot's values for those four are hidden, so the curator is not led by them.
+- Each field gets its own evidence (citation or curator assertion) and is stored as a `baseline_label`. Labels never change catalog values (spec FR-60).
+
 **Actions** (FR-43): accept, enter, reject, mark unknown, confirm merge, split merge. The evidence form requires one of:
 - **citation**: free text plus an optional URL;
 - **curator assertion**: a required written justification. The item is then tagged *pending second review* while there is one curator.
@@ -442,6 +481,8 @@ The new entity's identity row and its name field values are written with the sam
 - Local accounts, with argon2 password hashes and server-side sessions.
 - Roles are *curator* and *adjudicator*. The adjudicator role exists but is not assigned while there is one curator.
 - The app listens only on the local area network and is not reachable from the internet. It stays behind a TLS reverse proxy, so passwords are not sent in clear text on the LAN.
+- **Certificate (G-10).** The proxy is Caddy, with a certificate issued by a small internal certificate authority on the catalog server. The authority's root certificate is installed once in each curator's browser. No public certificate or internet access is needed.
+- Forms are protected against cross-site request forgery.
 - Every decision stores `curator_id` (NFR-04).
 
 ### 11.5 One-curator mode
@@ -522,8 +563,8 @@ Every grade change appends a row to `grade`.
 Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 
 **Baseline workflow (FR-60, FR-61)**
-1. `verimu baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records (half popular, half long-tail) with a stored seed.
-2. The curator verifies each sampled record field by field, as blind band-3 items. The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
+1. `verimu baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
+2. The curator verifies each sampled record field by field, as one blind band-3 item per record (§11.2). The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
 
@@ -553,7 +594,7 @@ Rules for the set of lists:
 - lists never count toward *agree*;
 - this keeps the popularity signal separate from the sources used for grading, as the spec requires.
 
-**3. Match list entries to recordings.** Use the same blocking and scoring as external linking (§7). Matches at or above P-05 are applied automatically. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
+**3. Match list entries to recordings.** In M1, before the §7 scorer exists, a **simple matcher** is used (G-4): title key plus film key (§6), with year as a tie-breaker. From M2 the same blocking and scoring as external linking (§7) replace it. Matches at or above P-05 are applied automatically and stored in `popularity_match`. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
 
 **4. Score.** A recording's popularity score is the number of distinct lists it appears on.
 
@@ -562,7 +603,9 @@ Rules for the set of lists:
 - **No list:** a recording on no list is long-tail (spec §2).
 - **Unknown year:** a recording whose release year is unknown is cut against the whole catalog instead of a decade.
 
-**6. Disclose.** The report names the lists used and shows, per decade, how many recordings each list matched. It states the known bias: curated lists favour famous singers and composers.
+**6. Disclose.** The report names the lists used and shows, per decade, how many recordings each list matched. It states the known biases:
+- curated lists favour famous singers and composers;
+- **decades come from uncleaned data (G-8):** the popularity cut and the baseline strata use release years from the frozen snapshot, which may be wrong for some records. This is accepted, because the cut must be made before cleanup. Records with no usable year are cut against the whole catalog (step 5).
 
 **Effect on parameters.** This changes P-08 from "top 10 % by an external popularity signal" to "top 10 % per decade by number of curated lists". The product owner signs off on that change.
 
@@ -658,8 +701,8 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 | Milestone | Delivers | Curator can |
 |---|---|---|
-| **M1 Foundations** | Catalog DB schema with append-only guards. Source registry. `pg_source` and `lyrics_files` adapters. Frozen snapshot. Curator app skeleton: login, item screen, evidence form, time logging, song page and search (§11.6). Baseline draw (once D-1 is decided). | Start the baseline sample (band 3). |
-| **M2 Normalize and reconcile** | Normalizer and transliteration proposals. MusicBrainz and Wikidata adapters with external linking. Reconciler and routing. Scorer v1. Queue bands 1 and 5. | Resolve core conflicts (band 1). |
+| **M1 Foundations** | Catalog DB schema with append-only guards. Source registry. Source survey and mapping. `pg_source`, `lyrics_files` and `popularity_lists` adapters. Frozen snapshot. Comparison keys (§6 steps 1–5). Seed values (§5.6). Curator app skeleton: login, item screen, evidence form, time logging, song page and search (§11.6). Popularity matching and baseline draw (once D-1 is decided). | Start the baseline sample (band 3). Flag and correct values on the song page. |
+| **M2 Normalize and reconcile** | Transliteration proposals. MusicBrainz and Wikidata adapters with external linking. Reconciler and routing. Scorer v1. Queue bands 1 and 5. | Resolve core conflicts (band 1). |
 | **M3 Entity resolution** | Duplicate detection, person and group merges, version detection, merge undo, alias feedback (FR-47). | Confirm person merges (band 2). |
 | **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR on the audio worker (§9.6), audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
 | **M5 Audit, grade, report, export** | Cohorts and audit rounds, grader, quality report, export, replay, calibration (once labels exist). | Do audit samples (band 4). |

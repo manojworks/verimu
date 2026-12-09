@@ -19,7 +19,7 @@ This plan splits M1 into work packages, gives their order and says when M1 is do
 **Not in M1:** MusicBrainz and Wikidata, the reconciler, transliteration proposals and scoring (M2); merges and batch alias actions (M3); audio (M4), except the early audio benchmark (WP11); audits, grading, report and export (M5).
 
 ## 2. Gaps in the design that M1 must close
-Building M1 as written exposes these gaps. Each has a proposed resolution. The design should be updated to match before or during M1.
+Building M1 as written exposed these gaps. Their resolutions are now part of design.md (2026-12-09): §4 (G-4, G-7, G-9), §5.2 (G-6), §5.4 and §11.2 (G-5), §5.6 (G-1, G-3), §6 (G-2), §11.4 (G-10) and §14.1 (G-4, G-8).
 
 | ID | Gap | Proposed resolution |
 |---|---|---|
