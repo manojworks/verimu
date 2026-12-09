@@ -1,0 +1,203 @@
+# Implementation plan: Milestone M1 (Foundations)
+Author: Manoj Saxena. Status: draft. Date: 2026-12-09.
+Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
+
+This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
+
+## 1. Scope
+
+**M1 delivers (design §18):**
+- the catalog DB schema, with append-only guards;
+- the source registry;
+- the `pg_source` and `lyrics_files` adapters;
+- the frozen baseline snapshot;
+- the curator app skeleton: login, item screen, evidence form, time logging, song page and search;
+- the baseline draw, once D-1 is decided.
+
+**At the end of M1 the curator can** start the baseline sample (band 3) and raise and fix problems they notice on the song page.
+
+**Not in M1:** MusicBrainz and Wikidata, the reconciler, transliteration proposals and scoring (M2); merges and batch alias actions (M3); audio (M4), except the early audio benchmark (WP11); audits, grading, report and export (M5).
+
+## 2. Gaps in the design that M1 must close
+Building M1 as written exposes these gaps. Each has a proposed resolution. The design should be updated to match before or during M1.
+
+| ID | Gap | Proposed resolution |
+|---|---|---|
+| G-1 | The song page and search need recordings and field values, but the reconciler that creates them arrives in M2. | Add a **seed** stage to M1. It creates one recording per source song row. Each mapped column becomes a *proposed* field value with `method = source_seed` and links to its source record. In M2 the reconciler supersedes these values in the normal way. |
+| G-2 | Search (§11.6) and popularity-list matching (§14.1) need comparison keys, which §6 places in M2. | Bring §6 steps 1–5 into M1: script detection, Devanagari and Roman normalization, the cross-script key and similarity. Transliteration proposals (step 6) stay in M2. |
+| G-3 | The seed needs persons for the credit fields, but person merges must always be reviewed (FR-23). | The seed creates **one person per distinct raw spelling** (after NFC and whitespace trimming), so nothing is merged automatically. M3 proposes the merges for review. |
+| G-4 | The baseline draw needs popularity segments, which need the curated lists ingested and matched. Neither is listed in M1. | Add a `popularity_lists` adapter that reads a spreadsheet template the product owner fills in. Add a simple matcher: title key plus film key, with year as a tie-breaker. At or above P-05 it matches automatically; ambiguous entries become `link_external` items in band 5. |
+| G-5 | §5.4 has no table for baseline truth labels, and does not say how a baseline item is laid out. | Add `baseline_sample(id, seed, drawn_at, parameter_set_id)`, `baseline_member(sample_id, recording_id, source_record_id, segment, decade)` and an append-only `baseline_label(member_id, field, value, evidence_kind, citation, justification, decision_id)`. Use **one item per record**: the screen shows an identity anchor (title and film from the snapshot, plus the first line of the lyrics), and the curator enters or confirms all six core fields. The anchor fields are shown; the other four are hidden, so the curator is not led by them. |
+| G-6 | "Append-only" does not say which tables. `review_item.state` has to change. | **History tables:** `source_history`, `source_snapshot` (once closed), `source_record`, `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade` and `baseline_label`. **Working tables:** `review_item`, `curator` and sessions, which may change. |
+| G-7 | The source database's schema is not documented. | First task: a read-only survey (WP3) that produces a column-to-field mapping file. The mapping is reviewed before the seed runs. |
+| G-8 | Decades for the popularity cut and the baseline strata come from the release years in the noisy snapshot. | Accept this and disclose it in the report. Records with no usable year are cut against the whole catalog (§14.1). |
+| G-9 | FR-60 says the frozen snapshot must exist before the first cleanup decision. Nothing enforces it. | A database trigger rejects any `decision` that changes a value while no frozen baseline exists. |
+| G-10 | §11.4 asks for TLS on the LAN, but does not say where the certificate comes from. | Use a reverse proxy (Caddy) with a certificate from a small internal CA, installed once on the curator's browser. |
+
+## 3. Work packages
+
+### WP0. Repository and tooling
+- Python 3.12 project (`pyproject.toml`, uv), with the `src/verimu/` layout from §3.
+- ruff and pytest; Hypothesis for property tests.
+- A PostgreSQL 16 test container (docker compose) for database tests.
+- A GitHub Actions workflow that runs lint and tests on every push.
+- Typer CLI skeleton, `verimu --help`. Configuration comes from an environment file (§16).
+- Every CLI stage writes a `pipeline_run` row with its code SHA, `parameter_set` and snapshot IDs.
+
+### WP1. Catalog DB schema
+- Alembic migration 001 with the M1 tables:
+  - from §4 and §5: source, snapshot, entity, field-value, review, decision, curator, `parameter_set` and `pipeline_run` tables;
+  - from G-5: the baseline tables;
+  - the popularity-list tables;
+  - `merge_event` and `grade` as empty tables, so later migrations do not have to restructure keys.
+- Two database roles:
+  - `verimu_owner` runs migrations;
+  - `verimu_app` has no UPDATE or DELETE on history tables (G-6).
+- Triggers:
+  - reject UPDATE and DELETE on history tables;
+  - reject inserts into a closed snapshot;
+  - the FR-60 precondition (G-9).
+- The `field_value_current` view.
+- Seed `parameter_set` 1 with P-01 to P-10 and the 4-hour weekly budget, copied from spec §10.
+
+### WP2. Source registry
+- CLI: `verimu source list | add | set`. Every change appends to `source_history`.
+- Load the initial registry from §4, including the *popularity only* row.
+
+### WP3. Source survey and `pg_source` adapter
+- **Survey** (`verimu survey pg`), read-only. It reports:
+  - tables, columns, types, primary keys and row counts;
+  - null rates and encoding problems;
+  - which columns hold lyrics.
+  
+  The output is a draft `config/source_mapping.yaml`, which the developer reviews (G-7).
+- **Adapter** (`verimu ingest pg`):
+  - reads in one REPEATABLE READ transaction, so the snapshot is consistent;
+  - stores every row as JSON, ordered by primary key;
+  - writes the content hash and record count, then closes the snapshot.
+
+### WP4. `lyrics_files` adapter
+- `verimu ingest lyrics` walks the Roman and Devanagari folders. It gets the primary key from each filename.
+- Text is checked as UTF-8. For a file with invalid bytes, the raw bytes are kept (base64) next to the decoded text, and a flag is set (§4).
+- Problems are listed, not dropped:
+  - files whose primary key has no row in the snapshot;
+  - two files with the same key;
+  - files with unexpected names.
+
+### WP5. Frozen baseline
+- `verimu snapshot freeze` marks the first complete `pg_source` snapshot and both lyrics snapshots as the frozen baseline.
+- It refuses if a frozen baseline already exists or if any snapshot is incomplete.
+
+### WP6. Comparison keys (G-2)
+- Build `normalize/` (script, devanagari, roman, keys) as §6 steps 1–5 describe.
+- Add the curated variant list from §6 as a regression test. It grows from curator decisions.
+
+### WP7. Seed stage (G-1, G-3)
+- `verimu seed`:
+  - creates recordings, albums and persons;
+  - creates *proposed* field values from the mapping, with sources and snapshot references;
+  - takes lyrics fields from both the database columns and the files.
+- The seed is idempotent: rerunning it on the same snapshot creates nothing new.
+- Store comparison keys for titles, albums and person names, so search can use them.
+
+### WP8. Popularity lists and baseline draw (G-4, G-5)
+This package depends on D-1, which is signed off in two steps ([d1-popularity-proposal.md](d1-popularity-proposal.md)). Building it needs step 1 (the method). Running the baseline draw needs step 2 (the lists and the boundary rule, decided on the trial cut). Everything else in M1 can be built and accepted without D-1.
+- **Template.** A spreadsheet template for lists, one row per entry: list, publisher, kind, date, title, film, year.
+- **Ingest.** `verimu ingest lists` reads the template. Each list becomes a snapshot.
+- **Match.** `verimu lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
+- **Trial cut.** `verimu segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under each boundary option. It writes nothing to the catalog. The product owner approves the final lists and the boundary rule on these figures ([d1-popularity-proposal.md](d1-popularity-proposal.md), step 2).
+- **Segment.** `verimu segment` computes scores and segments per decade, with the approved boundary rule. It is recorded as a run.
+- **Draw.** `verimu baseline draw` draws P-10 records from the frozen snapshot:
+  - half popular, half long-tail, spread across decades in proportion to their size within each segment;
+  - with a stored seed, so the same seed gives the same sample;
+  - creating one blind band-3 item per record.
+
+### WP9. Curator web app
+- FastAPI, Jinja2 and HTMX. The Noto Sans Devanagari font is served locally.
+- **Accounts:**
+  - login with argon2 password hashes and server-side sessions;
+  - CSRF protection;
+  - `verimu curator add` to create accounts;
+  - Caddy TLS proxy (G-10).
+- **Queue:**
+  - the next-item query from §11.1, with band and filters;
+  - in M1 it holds band 3 (baseline), `curator_raised` items (bands 1 and 5) and `link_external` items (band 5).
+- **Item screen (§11.2):**
+  - a generic layout;
+  - a baseline layout, with the anchor fields shown and the other fields blind (G-5);
+  - the evidence form (citation or curator assertion);
+  - the actions;
+  - creating a new person or album within a decision;
+  - keyboard shortcuts.
+- **Time logging (§11.3):**
+  - the page reports activity, and the server applies the 10-minute idle cap and sets `seconds_capped`;
+  - the header shows hours used this week against the budget.
+- **Song page and search (§11.6):**
+  - search in either script on comparison keys;
+  - every field with its status and sources;
+  - the history view (NFR-01);
+  - a **Flag or correct** button on each field.
+- **One-curator mode (§11.5).** `single_reviewer = true` on every decision, and the *pending second review* tag on assertions.
+
+### WP10. Deployment and operations
+- systemd units for the app, and an environment file readable only by the service user.
+- Source credentials are read-only and separate from the catalog credentials.
+- Backups: nightly `pg_dump` kept for 30 days, plus a weekly off-server copy.
+- A short runbook: first ingest, freeze, seed, lists, draw.
+
+### WP11. Audio benchmark on the Mac Mini (optional, early M4 work)
+- Pick 20 representative songs: different decades, solo and duet, and heavy and light orchestration.
+- On the Mac Mini (M4 Pro), run Demucs (PyTorch on the Apple GPU) and ASR with mlx-whisper and with whisper.cpp (Metal).
+- Measure the time per minute of audio, and read the transcripts against the known lyrics.
+- Output: the chosen ASR runtime and model, real throughput figures to replace the estimates in design §9.6, and an early read on the sung-Hindi ASR risk (design §20).
+- It needs no catalog server and no curator time, so it can run at any point during M1.
+
+## 4. Order
+
+```
+WP0 ─► WP1 ─► WP2 ─► WP3 ─► WP4 ─► WP5 ─► WP7 ─► WP8 (needs D-1)
+               │                     ▲      │
+               └─► WP6 ──────────────┘      └─► WP9 ─► WP10
+```
+
+- WP6 (keys) can run alongside WP2 to WP5.
+- WP11 (audio benchmark) is independent and can run at any time.
+- WP9 can start on fixture data as soon as WP1 is done. It needs WP7 for real data.
+- **When the catalog server is needed.** Development and testing up to WP4, and WP6 and WP9, run on a developer machine with a PostgreSQL test container. The survey in WP3 can run from any machine on the LAN. The catalog server (a standalone Linux machine on the same LAN as the sources) must be ready for the first real ingest and freeze (WP5), and always before the curator's first decision (FR-60). Start setting it up while WP3 and WP4 are built: PostgreSQL 16, the TLS certificate (G-10), an off-server backup target, and read-only access to the source database and lyrics folders. Waiting has no data-quality cost; it only moves the curator's start date. A snapshot frozen elsewhere and moved with `pg_dump` is a fallback, not the plan.
+- **Freeze early.** Take and freeze the snapshot (WP5) as soon as the adapters work, before any curator decision.
+- **If D-1 is still open when the rest is done:** deploy M1 without WP8. The curator can still use search, the song page and Flag or correct, so the app gets real use before the baseline starts.
+
+## 5. Tests (from §17, M1 subset)
+- **Property tests:**
+  - history tables reject UPDATE and DELETE, both through the app role and through triggers;
+  - closed snapshots reject inserts;
+  - a decision is rejected while no frozen baseline exists.
+- **Adapter fixtures:** a synthetic source database and lyrics folders, including invalid UTF-8, orphan files, duplicate keys and mixed-script values.
+- **Keys:** the curated variant list, and the cross-script pairs.
+- **Seed:** idempotent; every field value has a snapshot reference, method, version, timestamp and status (the same fields that AC-06 checks).
+- **Baseline draw:**
+  - the same seed gives the same sample;
+  - the segment split is exact, and the decade spread is proportional;
+  - a template test checks that the hidden fields never render on a baseline item.
+- **Queue:** band order and the FR-41 tie-breaks (AC-12, queue part).
+- **Time logging:** the idle cap, and that weekly totals equal the sum of `seconds_spent` (AC-12, capacity part).
+- **Decisions:** citation or assertion is required, and an assertion needs a justification. A correction supersedes the old value and keeps it in the history.
+- **AC-05 and AC-09** queries run and return zero (they are trivially true in M1).
+
+## 6. Done when
+1. The frozen baseline snapshot of the real source database and both lyrics folders exists, and the triggers protect it.
+2. Every source song row has a recording with proposed field values traceable to snapshot references.
+3. The curator can log in over TLS on the LAN, search in either script, open a song page, view field history, and flag and correct a field with evidence. The time spent is logged.
+4. *If D-1 is signed off:* the lists are ingested and matched, segments are computed, and the 400-record baseline sample is drawn with band-3 items in the queue.
+5. All tests pass in CI, and backups have run at least once, with a test restore.
+
+## 7. Needed from the product owner and the environment
+Already decided (2026-12-09): the stack and hosting (D-2), and no GPU on the catalog server, with the Mac Mini as the audio worker (D-3).
+
+- **Access:**
+  - read-only credentials for the source database;
+  - read access to both lyrics folders;
+  - the catalog server, with PostgreSQL 16.
+- **D-1:** sign-off on curated lists and the revised P-08, and the collected lists in the template. A few hours of non-curator time.
+- **Design updates:** approve G-1 to G-10, so design.md can be updated to match.
+- **Capacity:** the baseline needs about 30 curator hours, roughly 8 weeks at 4 hours a week (spec open question 1). Decide whether to keep P-10 at 400 before the draw.

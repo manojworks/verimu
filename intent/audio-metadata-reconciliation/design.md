@@ -20,8 +20,8 @@ Each assumption below is a working default. Changing one changes the design only
 |---|---|---|
 | A-1 | Python 3.12 for the pipeline and reporting. The curator app is a browser-based web app served from the catalog server and reached from the local network (A-3); the curator needs only a web browser. See §11. | all |
 | A-2 | A **new** PostgreSQL 16 database (the *catalog DB*) holds everything we create. The source database and the audio store are only ever read, using read-only credentials. Curator corrections are stored in the catalog DB, never in the sources (§5.5). | §4, §5 |
-| A-3 | One Linux server (the *catalog server*), on the same network as the source database and audio servers, runs the catalog database, the pipeline jobs and models, the curator web app, and report and export generation. It also holds the snapshot copies of the source data and the audio files (A-6). The original sources stay on their own servers and are only read. Curators reach the app from the local area network; it is not exposed to the internet. | §4, §11, §16 |
-| A-4 | Open-source models run locally, with pinned versions. A GPU is used if available; without one, audio processing is slower but still works at this scale. | §9 |
+| A-3 | One standalone Linux machine (the *catalog server*), with no GPU, on the same network as the source database and audio servers, runs the catalog database, the pipeline jobs and models, the curator web app, and report and export generation. It also holds the snapshot copies of the source data and the audio files (A-6). The original sources stay on their own servers and are only read. Curators reach the app from the local area network; it is not exposed to the internet. | §4, §11, §16 |
+| A-4 | Open-source models run locally, with pinned versions. The catalog server has no GPU, so vocal separation and ASR run on an **audio worker**: a Mac Mini (M4 Pro, 24 GB memory, 16-core GPU) on the same LAN, using runtimes that use the Apple GPU (§9.6). | §3, §9 |
 | A-5 | The audio collection is at most about 3,000 files in mixed formats (MP3, M4A, WAV, FLAC). This could increase in future. | §4, §9 |
 | A-6 | The audio files are copied into a content-addressed store on the catalog server, so that a file changed or removed at the source cannot break reproducibility. | §4 |
 
@@ -61,6 +61,8 @@ These points shape the rest of the design.
                                             Curator
 ```
 
+The vocal separation and ASR steps of the audio stage run on a separate **audio worker** (a Mac Mini on the LAN), which reads audio from the catalog server and writes its results back to the catalog DB (§9.6).
+
 **Components**
 
 | Component | Responsibility | Section |
@@ -70,7 +72,7 @@ These points shape the rest of the design.
 | Normalizer | Script detection, comparison keys, transliteration proposals | §6 |
 | Resolver | External-record linking, duplicate detection, merges | §7 |
 | Reconciler | Per-field agree/conflict/single-source/missing classification and routing | §8 |
-| Audio linker and lyrics checker | Audio inventory, linking, ASR, lyrics checks | §9 |
+| Audio linker and lyrics checker | Audio inventory, linking, ASR (on the audio worker), lyrics checks | §9 |
 | Scorer | Field confidence and calibration | §10 |
 | Curator web app | Review queue, item screen, evidence capture, time logging, accounts, song page and search | §11 |
 | Audit engine | Cohorts, risk-weighted blind sampling, threshold handling | §12 |
@@ -107,8 +109,8 @@ tests/
 - indic-transliteration: rule-based Devanagari ↔ Roman.
 - mutagen: audio tags.
 - Chromaprint (`fpcalc`): audio fingerprints.
-- Demucs: vocal separation.
-- A Whisper-family ASR model with Hindi support, run with **faster-whisper** (the CTranslate2 runtime), which is several times faster than plain PyTorch, especially on CPU.
+- Demucs: vocal separation, run with PyTorch on the Apple GPU (MPS) on the audio worker.
+- A Whisper-family ASR model with Hindi support, run with **mlx-whisper** (Apple's MLX framework) on the audio worker's GPU. whisper.cpp with Metal is the alternative; the benchmark in §9.6 picks one. faster-whisper is not used, because it cannot use the Apple GPU.
 - scikit-learn: isotonic calibration.
 - pytest and Hypothesis: tests.
 
@@ -315,7 +317,9 @@ For each new audio SHA-256, the pipeline runs these steps once. Results are cach
 1. Decode to 16 kHz mono WAV, kept in a temporary location.
 2. Compute a Chromaprint fingerprint. Identical or near-identical fingerprints group duplicate audio files, which is evidence for FR-22.
 3. Run **vocal separation** (Demucs) to remove most of the background music. Sung Hindi film audio over full orchestration is hard for ASR without it.
-4. Run **ASR** on the vocal stem with a Whisper-family model run with faster-whisper (§9.6), language fixed to Hindi. The Devanagari transcript is stored with per-segment confidence and model version.
+4. Run **ASR** on the vocal stem with a Whisper-family model run with mlx-whisper on the audio worker (§9.6), language fixed to Hindi. The Devanagari transcript is stored with per-segment confidence, model version and runtime version.
+
+Steps 3 and 4 run on the audio worker. Steps 1, 2 and 5 can run on either machine.
 5. Compute the transcript's comparison key (§6).
 
 ### 9.2 Linking audio to recordings
@@ -346,6 +350,23 @@ Otherwise the lyrics check uses the text method. The evidence records which path
 When both lyrics fields exist, transliterate the Devanagari to a Roman key and compare it with the Roman key line by line, with alignment. A mismatch sets both fields to disputed with the evidence attached. It most often means one of the two files belongs to another song.
 
 Lyrics from the source database and from the files are compared the same way. A disagreement is a conflict between two sources in the same group, so it is recorded as a conflict and sent to review. It is never treated as agreement.
+
+### 9.6 Audio worker
+The catalog server has no GPU (D-3). Vocal separation and ASR therefore run on a Mac Mini (M4 Pro, 24 GB memory, 16-core GPU) on the same LAN. The catalog server stays the system of record.
+
+**How it works**
+1. The worker asks the catalog DB for audio SHA-256s that have no cached result for the current tool versions.
+2. It reads each file from the content-addressed store on the catalog server (A-6).
+3. It runs Demucs (PyTorch on the Apple GPU) and ASR (mlx-whisper), and writes the transcript, segment confidences, model versions and runtime version to the catalog DB.
+4. Separated vocal stems are temporary and are not kept.
+
+**Access.** The worker connects with its own database role. That role can read the audio queue and insert audio results, and can do nothing else.
+
+**Interruptions.** The Mac may sleep or be busy with other work. Every file's result is committed on its own and cached by *(sha256, tool versions)*, so a stopped job resumes where it left off, and no file is processed twice (NFR-03).
+
+**One runtime per collection.** Different Whisper runtimes give slightly different transcripts. One runtime and model version is used for the whole collection and recorded in `model_versions`. Changing either is a new tool version, which reprocesses everything.
+
+**Throughput.** About 3,000 files (A-5) at around 4 minutes each is about 200 hours of audio. On the Mac's GPU, vocal separation and ASR are each expected to take roughly 10 to 20 hours in total; on the catalog server's CPU they would take several days each. These are estimates. A **benchmark** of 20 representative songs replaces them, and also gives an early check of transcript quality on sung Hindi (§20).
 
 ## 10. Confidence scoring and calibration
 Covers FR-34, FR-35 and FR-63.
@@ -518,8 +539,12 @@ There is no agreed single popularity metric. View counts and chart history are s
 Other kinds of list (award nominations, books and magazine features, streaming playlists) are not used.
 
 Rules for the set of lists:
-- Use several lists of each kind, so no single editor or programme dominates. The aim is at least five lists in total.
-- Lists from the same publisher or broadcaster count as one list.
+- Use several lists of each kind, so no single editor or programme dominates. The aim is at least five lists in total, with every decade covered by at least two lists.
+- **A list is one editorial selection**: one radio programme, or one compilation series. It is not one organisation. Before 1990 the market had effectively one record label (Saregama/HMV) and one national broadcaster (Vividh Bharati), with Radio Ceylon as a smaller, well-respected second broadcaster. Counting by organisation would leave about three lists for those decades. Separate programmes and compilation series made their own selections, and a song that appears across many of them is what popularity meant for listeners of that era.
+- **A reissue is the same list.** A box set repackaged as a player's song set, or a programme playlist republished elsewhere, counts once.
+- **Radio Ceylon** programmes count as their own lists. Their playlists are small, so few songs appear on them, but each appearance is a strong signal. Counts are not weighted, so a song's score stays a plain number of lists.
+- **Binaca/Cibaca Geetmala** counts as one radio programme list, whichever broadcaster carried it. Its year-end countdowns are close to chart history, but they are included because the reason for excluding charts (coverage thins after the early 1990s) is handled by requiring other lists for later decades.
+- **From 1990 on**, the market had several labels, so anthologies for the 1990s and 2000s must come from at least two labels.
 - Each kind of list has its own slant: anthologies favour the best-known hits of each era, and radio lists favour what was broadcast most. The report shows each song's count from each kind separately as well as the total.
 - The product owner approves the final set of lists.
 
@@ -533,7 +558,7 @@ Rules for the set of lists:
 **4. Score.** A recording's popularity score is the number of distinct lists it appears on.
 
 **5. Cut within each decade.** Within each decade (by release year), recordings in the top P-08 share by score are **popular**. A per-decade cut keeps one era from crowding out another.
-- **Ties at the boundary:** every recording on at least two lists is popular, even if that takes a decade slightly past P-08.
+- **Ties at the boundary:** every recording on at least two lists is popular, even if that takes a decade past P-08. Because a list is one editorial selection, the classic decades may have a large share of songs on two or more lists. A **trial cut** on the real catalog (see the D-1 proposal, [d1-popularity-proposal.md](d1-popularity-proposal.md)) checks this before the product owner approves the boundary rule.
 - **No list:** a recording on no list is long-tail (spec §2).
 - **Unknown year:** a recording whose release year is unknown is cut against the whole catalog instead of a decade.
 
@@ -636,7 +661,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | **M1 Foundations** | Catalog DB schema with append-only guards. Source registry. `pg_source` and `lyrics_files` adapters. Frozen snapshot. Curator app skeleton: login, item screen, evidence form, time logging, song page and search (§11.6). Baseline draw (once D-1 is decided). | Start the baseline sample (band 3). |
 | **M2 Normalize and reconcile** | Normalizer and transliteration proposals. MusicBrainz and Wikidata adapters with external linking. Reconciler and routing. Scorer v1. Queue bands 1 and 5. | Resolve core conflicts (band 1). |
 | **M3 Entity resolution** | Duplicate detection, person and group merges, version detection, merge undo, alias feedback (FR-47). | Confirm person merges (band 2). |
-| **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR, audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
+| **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR on the audio worker (§9.6), audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
 | **M5 Audit, grade, report, export** | Cohorts and audit rounds, grader, quality report, export, replay, calibration (once labels exist). | Do audit samples (band 4). |
 
 **Overlap.** M2 work can start alongside M1, because the baseline is measured against the frozen snapshot (spec FR-48, band 3). The grader can show provisional grades from M2 onward, but Gold needs audits (M5) or human verification.
@@ -672,7 +697,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 |---|---|---|
 | Wrong external links create false agreement | Wrong values reach *provisionally accepted* | Links need P-05 or a curator, are audited like merges, and give album-level evidence only for single-composer films (§7.3). |
 | MusicBrainz and Wikidata share lineage | Agreement is counted twice | Independence is decided per statement from Wikidata references (§7.3). |
-| ASR on sung Hindi with orchestration is weak | Few audio links and few audio lyrics checks | Vocal separation, windowed overlap scoring, and a *not checkable* outcome that never blocks Gold. Results are reported as coverage. |
+| ASR on sung Hindi with orchestration is weak | Few audio links and few audio lyrics checks | An early 20-song benchmark (§9.6), vocal separation, windowed overlap scoring, and a *not checkable* outcome that never blocks Gold. Results are reported as coverage. |
 | Audio filenames and tags are poor | Many audio files stay unlinked | Transcript evidence can still propose links for review. Unlinked audio is reported, not forced. |
 | Thin external coverage of long-tail songs | Long-tail stays single-source, and the Gold share stays low | Expected and reported honestly (spec §13, Q1). Queue ordering prefers long-tail inside each band. |
 | Curator capacity (4 h/week) | Long timeline | Curator-first milestones, one-screen items, batch alias decisions, projections in every report. |
@@ -682,9 +707,9 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 | ID | Decision | Needed by | Proposal |
 |---|---|---|---|
-| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use **curated lists** (§14.1) of two kinds chosen by the product owner, nostalgia anthologies and radio programme lists: a song's score is the number of independent curated lists it appears on, and "popular" is the top P-08 share within each decade. Songs on no list are long-tail. View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s). Needs product owner sign-off on the lists and on the revised P-08. |
-| D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | As assumed. |
-| D-3 | Is a GPU available on the catalog server? | M4 | Optional. Without one, ASR on about 3,000 files (A-5) takes roughly a day or two rather than hours. It runs once per file and is cached, so later additions are processed incrementally. |
+| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use **curated lists** (§14.1) of two kinds chosen by the product owner, nostalgia anthologies and radio programme lists: a song's score is the number of independent curated lists it appears on, and "popular" is the top P-08 share within each decade. Songs on no list are long-tail. View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s). Needs product owner sign-off in two steps: the method now, then the actual lists and the boundary rule after a trial cut. See [d1-popularity-proposal.md](d1-popularity-proposal.md). |
+| D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | **Decided 2026-12-09:** as assumed. Python 3.12, a new PostgreSQL 16 catalog DB, and a browser-based curator app on one standalone Linux catalog server on the LAN. |
+| D-3 | Is a GPU available on the catalog server? | M4 | **Decided 2026-12-09:** no. Vocal separation and ASR run on a Mac Mini (M4 Pro, 24 GB, 16-core GPU) as the audio worker, with Apple-GPU runtimes (§9.6). Results are cached per file, so later additions are processed incrementally. |
 | D-4 | Audio formats and total size (A-6). The count is known: about 3,000 files, which may grow (A-5). | M4 | Copy into the content-addressed store if size allows. Otherwise store hashes and read from the source in place. |
 | D-5 | **Rule for audio links**, which the spec does not state explicitly. | M4 | Treat as a recording merge: provisionally accepted and audited at or above P-05, otherwise reviewed in band 5. The circularity guard (§9.4) applies. |
 | D-6 | Lyrics files and database lyrics disagree. Which wins for display once a curator has not yet decided? | M2 | Neither: the field is disputed until reviewed, as FR-31 says. Listed here only so the volume can be watched. |
