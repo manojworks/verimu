@@ -1,0 +1,28 @@
+# Known spelling variants (design §6, "Test data"). This is a permanent regression test:
+# every value on one line must produce the same comparison key. Values are separated by " | ".
+# Add a line whenever a curator decision confirms that two spellings are the same name.
+#
+# Persons
+किशोर कुमार | Kishore Kumar | Kishor Kumar
+लता मंगेशकर | Lata Mangeshkar | Lata Mangeshker
+शंकर-जयकिशन | Shankar–Jaikishan | Shankar Jaikishen | Shankar-Jaikishan
+लक्ष्मीकांत-प्यारेलाल | Laxmikant–Pyarelal | Laxmikant Pyarelal
+मोहम्मद रफ़ी | Mohammed Rafi | Mohammad Rafi
+आशा भोसले | Asha Bhosle
+मुकेश | Mukesh
+हेमंत कुमार | Hemant Kumar | Hemanta Kumar
+साहिर लुधियानवी | Sahir Ludhianvi | Sahir Ludhiyanvi
+मजरूह सुल्तानपुरी | Majrooh Sultanpuri | Majruh Sultanpuri
+गुलज़ार | Gulzar
+अन्नू मलिक | Anu Malik | Annu Malik
+# Titles and films
+मुग़ल-ए-आज़म | Mughal-e-Azam | Mughal E Azam
+प्यार किया तो डरना क्या | Pyar Kiya To Darna Kya | Pyaar Kiya Toh Darna Kya
+कभी कभी मेरे दिल में | Kabhi Kabhi Mere Dil Mein
+ऐ मेरे वतन के लोगों | Ae Mere Watan Ke Logon | Aye Mere Watan Ke Logon
+मेरा नाम जोकर | Mera Naam Joker
+लग जा गले | Lag Ja Gale
+छाया गीत | Chhaya Geet | Chaya Git
+ज़िंदगी | Zindagi | Jindagi
+क़व्वाली | Qawwali | Kawwali
+ज्ञान | Gyan | Gyaan

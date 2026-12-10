@@ -282,18 +282,29 @@ The comparison key is used only for matching and is never shown as a value (FR-2
    - NFC normalization;
    - nukta forms folded to base letters for the comparison key only (क़→क, ज़→ज, फ़→फ);
    - chandrabindu folded to anusvara;
-   - anusvara and nasal half-consonants folded together;
-   - zero-width joiners and danda punctuation removed.
+   - anusvara and nasal half-consonants folded together, except a doubled nasal (मोहम्मद);
+   - zero-width joiners and danda punctuation removed;
+   - ज्ञ written as gy (ज्ञान = gyan), and Devanagari digits as ASCII digits;
+   - **schwa deletion**: the inherent vowel is dropped word-finally and in the context vowel–consonant–[a]–consonant–vowel, so मंगेशकर gives *mangeshkar*, not *mangeshakara*. It is kept after a conjunct (मित्र), in one-syllable words, after a nasalized syllable (ज़िंदगी = *zindagi*) and on a consonant that carries an anusvara or visarga.
 3. **Roman and Hinglish normalization:**
    - lowercase, with diacritics stripped;
    - punctuation and particles (e.g. "-e-", "'") normalized;
-   - phonetic folding rules applied in a fixed order: doubled vowels and their spellings (aa→a, ee→i, oo→u, ou/au), w→v, z→j, ph→f, doubled consonants reduced, aspirate h after a consonant dropped, final schwa variants (a/aa at word end) folded.
-4. **Cross-script key.** Devanagari text is transliterated to Roman with a rule-based scheme (indic-transliteration, ITRANS-like) and then passed through the same Roman folding. Text in either script therefore produces one comparable key.
+   - phonetic folding rules applied to each word in a fixed order:
+     1. x→ks, q→k, w→v, z→j, ph→f;
+     2. vowel spellings: ee→i, oo→u, au/ou→o, ei→e, ae/final aye→ai;
+     3. aspirate h after a consonant dropped (kh, gh, ch, sh, …);
+     4. doubled letters reduced (aa→a, mm→m);
+     5. iy before a vowel→i (kiya = kia), a silent final h after a vowel dropped (toh = to), y after a vowel and not before one→i (jay = jai);
+     6. m before a consonant→n (ambar = अंबर);
+     7. in words of two or more syllables: e→a in a word-final closed syllable (Jaikishen = Jaikishan, Mangeshker = Mangeshkar), then a silent final e after a consonant dropped (Kishore = Kishor), then a final a dropped (final schwa variants).
+4. **Cross-script key.** Devanagari text is transliterated to Roman with a rule-based scheme (indic-transliteration, ITRANS), after schwa deletion and with the anusvara written as *n*, and then passed through the same Roman folding. Text in either script therefore produces one comparable key. Keys are stored with their key version (`keys-1`); changing any rule changes the version.
+
+   Keys are deliberately coarse: they find candidates, and a curator or the scorer decides. Abbreviations (Mohd for Mohammed) and initials (R. D.) are not folded; they are handled as person aliases from curator decisions (FR-47).
 5. **Similarity.** Comparisons use rapidfuzz token-set ratio on the keys. The raw-form distance is kept as a feature, because large spelling distance between agreeing variants is an audit risk factor (FR-44).
 6. **Transliteration proposals (FR-21).** For names and titles that have only one script, the pipeline proposes the other script form. Confidence comes from round-trip agreement: Devanagari → Roman → Devanagari returns the same key. A learned Roman → Devanagari transliterator (for example the AI4Bharat IndicXlit model) can be added later behind the same interface, with its version recorded.
 7. **Original spellings kept (FR-14).** Every source spelling remains in `source_record`. Every distinct spelling of a person's name becomes a proposed alias of that person, tagged with its script and source.
 
-**Test data.** A curated list of known variants, built up from curator decisions, is a permanent regression test. For example: किशोर कुमार / Kishore Kumar / Kishor Kumar; लता मंगेशकर / Lata Mangeshkar / Lata Mangeshker; Shankar–Jaikishan / Shankar Jaikishen.
+**Test data.** A curated list of known variants (`tests/catalog/fixtures/known_variants.txt`), built up from curator decisions, is a permanent regression test. For example: किशोर कुमार / Kishore Kumar / Kishor Kumar; लता मंगेशकर / Lata Mangeshkar / Lata Mangeshker; Shankar–Jaikishan / Shankar Jaikishen.
 
 ## 7. Matching and entity resolution
 Covers FR-22, FR-23 and FR-24.

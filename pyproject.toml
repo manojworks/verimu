@@ -5,8 +5,10 @@ description = "Golden catalog of Hindi film songs: ingest, reconcile, curate and
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13",
+    "indic-transliteration>=2.3",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.4",
+    "rapidfuzz>=3.9",
     "sqlalchemy>=2.0.30",
     "typer>=0.12",
 ]
