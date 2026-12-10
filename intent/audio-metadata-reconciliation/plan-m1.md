@@ -37,11 +37,11 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 ## 3. Work packages
 
 ### WP0. Repository and tooling
-- Python 3.12 project (`pyproject.toml`, uv), with the `src/verimu/` layout from §3.
+- Python 3.12 project (`pyproject.toml`, uv), with all catalog code in the `src/verimu/catalog/` package (design §3). Commands are grouped under `verimu catalog`.
 - ruff and pytest; Hypothesis for property tests.
 - A PostgreSQL 16 test container (docker compose) for database tests.
 - A GitHub Actions workflow that runs lint and tests on every push.
-- Typer CLI skeleton, `verimu --help`. Configuration comes from an environment file (§16).
+- Typer CLI skeleton, `verimu catalog --help`. Configuration comes from an environment file (§16).
 - Every CLI stage writes a `pipeline_run` row with its code SHA, `parameter_set` and snapshot IDs.
 
 ### WP1. Catalog DB schema
@@ -61,23 +61,23 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 - Seed `parameter_set` 1 with P-01 to P-10 and the 4-hour weekly budget, copied from spec §10.
 
 ### WP2. Source registry
-- CLI: `verimu source list | add | set`. Every change appends to `source_history`.
+- CLI: `verimu catalog source list | add | set`. Every change appends to `source_history`.
 - Load the initial registry from §4, including the *popularity only* row.
 
 ### WP3. Source survey and `pg_source` adapter
-- **Survey** (`verimu survey pg`), read-only. It reports:
+- **Survey** (`verimu catalog survey pg`), read-only. It reports:
   - tables, columns, types, primary keys and row counts;
   - null rates and encoding problems;
   - which columns hold lyrics.
   
   The output is a draft `config/source_mapping.yaml`, which the developer reviews (G-7).
-- **Adapter** (`verimu ingest pg`):
+- **Adapter** (`verimu catalog ingest pg`):
   - reads in one REPEATABLE READ transaction, so the snapshot is consistent;
   - stores every row as JSON, ordered by primary key;
   - writes the content hash and record count, then closes the snapshot.
 
 ### WP4. `lyrics_files` adapter
-- `verimu ingest lyrics` walks the Roman and Devanagari folders. It gets the primary key from each filename.
+- `verimu catalog ingest lyrics` walks the Roman and Devanagari folders. It gets the primary key from each filename.
 - Text is checked as UTF-8. For a file with invalid bytes, the raw bytes are kept (base64) next to the decoded text, and a flag is set (§4).
 - Problems are listed, not dropped:
   - files whose primary key has no row in the snapshot;
@@ -85,7 +85,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
   - files with unexpected names.
 
 ### WP5. Frozen baseline
-- `verimu snapshot freeze` marks the first complete `pg_source` snapshot and both lyrics snapshots as the frozen baseline.
+- `verimu catalog snapshot freeze` marks the first complete `pg_source` snapshot and both lyrics snapshots as the frozen baseline.
 - It refuses if a frozen baseline already exists or if any snapshot is incomplete.
 
 ### WP6. Comparison keys (G-2)
@@ -93,7 +93,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 - Add the curated variant list from §6 as a regression test. It grows from curator decisions.
 
 ### WP7. Seed stage (G-1, G-3)
-- `verimu seed`:
+- `verimu catalog seed`:
   - creates recordings, albums and persons;
   - creates *proposed* field values from the mapping, with sources and snapshot references;
   - takes lyrics fields from both the database columns and the files.
@@ -103,11 +103,11 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 ### WP8. Popularity lists and baseline draw (G-4, G-5)
 This package depends on D-1, which is signed off in two steps ([d1-popularity-proposal.md](d1-popularity-proposal.md)). Building it needs step 1 (the method). Running the baseline draw needs step 2 (the lists and the boundary rule, decided on the trial cut). Everything else in M1 can be built and accepted without D-1.
 - **Template.** A spreadsheet template for lists, one row per entry: list, publisher, kind, date, title, film, year.
-- **Ingest.** `verimu ingest lists` reads the template. Each list becomes a snapshot.
-- **Match.** `verimu lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
-- **Trial cut.** `verimu segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under each boundary option. It writes nothing to the catalog. The product owner approves the final lists and the boundary rule on these figures ([d1-popularity-proposal.md](d1-popularity-proposal.md), step 2).
-- **Segment.** `verimu segment` computes scores and segments per decade, with the approved boundary rule. It is recorded as a run.
-- **Draw.** `verimu baseline draw` draws P-10 records from the frozen snapshot:
+- **Ingest.** `verimu catalog ingest lists` reads the template. Each list becomes a snapshot.
+- **Match.** `verimu catalog lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
+- **Trial cut.** `verimu catalog segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under each boundary option. It writes nothing to the catalog. The product owner approves the final lists and the boundary rule on these figures ([d1-popularity-proposal.md](d1-popularity-proposal.md), step 2).
+- **Segment.** `verimu catalog segment` computes scores and segments per decade, with the approved boundary rule. It is recorded as a run.
+- **Draw.** `verimu catalog baseline draw` draws P-10 records from the frozen snapshot:
   - half popular, half long-tail, spread across decades in proportion to their size within each segment;
   - with a stored seed, so the same seed gives the same sample;
   - creating one blind band-3 item per record.
@@ -117,7 +117,7 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 - **Accounts:**
   - login with argon2 password hashes and server-side sessions;
   - CSRF protection;
-  - `verimu curator add` to create accounts;
+  - `verimu catalog curator add` to create accounts;
   - Caddy TLS proxy (G-10).
 - **Queue:**
   - the next-item query from §11.1, with band and filters;

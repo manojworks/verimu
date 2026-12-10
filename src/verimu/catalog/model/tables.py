@@ -1,0 +1,283 @@
+"""SQLAlchemy Core table definitions for the catalog DB.
+
+The migrations (model/migrations/versions/*.sql) are the source of truth for the schema,
+including triggers and grants. These definitions mirror them for queries; a database test
+checks that the two agree.
+"""
+
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    Numeric,
+    SmallInteger,
+    Table,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+
+from verimu.catalog.db import SCHEMA
+
+metadata = MetaData(schema=SCHEMA)
+
+
+def _ts(name: str = "created_at", nullable: bool = False) -> Column:
+    return Column(name, DateTime(timezone=True), nullable=nullable)
+
+
+def _run() -> Column:
+    return Column("run_id", BigInteger, ForeignKey("pipeline_run.id"))
+
+
+def _decision() -> Column:
+    return Column("decision_id", BigInteger, ForeignKey("decision.id"))
+
+
+parameter_set = Table(
+    "parameter_set", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("values", JSONB, nullable=False),
+    Column("note", Text, nullable=False),
+    _ts(),
+)
+
+pipeline_run = Table(
+    "pipeline_run", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("stage", Text, nullable=False),
+    Column("code_sha", Text, nullable=False),
+    Column("parameter_set_id", Integer, ForeignKey("parameter_set.id"), nullable=False),
+    Column("snapshot_ids", ARRAY(BigInteger), nullable=False),
+    Column("model_versions", JSONB, nullable=False),
+    _ts("started_at"),
+    _ts("finished_at", nullable=True),
+    Column("status", Text, nullable=False),
+)
+
+source = Table(
+    "source", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("name", Text, nullable=False, unique=True),
+    Column("tier", SmallInteger),
+    Column("independence_group", Text, nullable=False),
+    Column("usage_notes", Text, nullable=False),
+    _ts(),
+)
+
+source_history = Table(
+    "source_history", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("source_id", Integer, ForeignKey("source.id"), nullable=False),
+    Column("change", JSONB, nullable=False),
+    Column("evidence", Text, nullable=False),
+    Column("changed_by", Text, nullable=False),
+    _ts(),
+)
+
+source_snapshot = Table(
+    "source_snapshot", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("source_id", Integer, ForeignKey("source.id"), nullable=False),
+    _run(),
+    _ts("taken_at"),
+    Column("adapter_version", Text, nullable=False),
+    Column("record_count", Integer),
+    Column("content_hash", Text),
+    _ts("closed_at", nullable=True),
+)
+
+source_record = Table(
+    "source_record", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("snapshot_id", BigInteger, ForeignKey("source_snapshot.id"), nullable=False),
+    Column("source_record_key", Text, nullable=False),
+    Column("payload", JSONB, nullable=False),
+    Column("content_hash", Text, nullable=False),
+)
+
+snapshot_freeze = Table(
+    "snapshot_freeze", metadata,
+    Column("snapshot_id", BigInteger, ForeignKey("source_snapshot.id"), primary_key=True),
+    _ts("frozen_at"),
+    _run(),
+)
+
+curator = Table(
+    "curator", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("name", Text, nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("role", Text, nullable=False),
+    Column("active", Boolean, nullable=False),
+    _ts(),
+)
+
+review_item = Table(
+    "review_item", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("kind", Text, nullable=False),
+    Column("band", SmallInteger, nullable=False),
+    Column("target", JSONB, nullable=False),
+    Column("is_core", Boolean, nullable=False),
+    Column("records_affected", Integer, nullable=False),
+    Column("segment", Text),
+    Column("created_by_run", BigInteger, ForeignKey("pipeline_run.id")),
+    Column("created_by_curator", Integer, ForeignKey("curator.id")),
+    Column("state", Text, nullable=False),
+    _ts(),
+    _ts("closed_at", nullable=True),
+)
+
+decision = Table(
+    "decision", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("review_item_id", BigInteger, ForeignKey("review_item.id"), nullable=False),
+    Column("curator_id", Integer, ForeignKey("curator.id"), nullable=False),
+    Column("action", Text, nullable=False),
+    Column("evidence_kind", Text, nullable=False),
+    Column("citation", Text),
+    Column("citation_url", Text),
+    Column("justification", Text),
+    Column("seconds_spent", Integer, nullable=False),
+    Column("seconds_capped", Boolean, nullable=False),
+    Column("single_reviewer", Boolean, nullable=False),
+    _ts(),
+)
+
+
+def _entity(name: str) -> Table:
+    return Table(
+        name, metadata,
+        Column("id", BigInteger, primary_key=True),
+        _run(),
+        _decision(),
+        _ts(),
+    )
+
+
+recording = _entity("recording")
+work = _entity("work")
+album = _entity("album")
+person = _entity("person")
+
+field_value = Table(
+    "field_value", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("entity_type", Text, nullable=False),
+    Column("entity_id", BigInteger, nullable=False),
+    Column("field", Text, nullable=False),
+    Column("script", Text),
+    Column("value", JSONB),
+    Column("status", Text, nullable=False),
+    Column("confidence", Numeric(5, 4)),
+    Column("method", Text, nullable=False),
+    Column("method_version", Text, nullable=False),
+    _run(),
+    _decision(),
+    Column("supersedes_id", BigInteger, ForeignKey("field_value.id"), unique=True),
+    _ts(),
+)
+
+field_value_source = Table(
+    "field_value_source", metadata,
+    Column("field_value_id", BigInteger, ForeignKey("field_value.id"), primary_key=True),
+    Column("source_record_id", BigInteger, ForeignKey("source_record.id"), primary_key=True),
+    Column("role", Text, primary_key=True),
+)
+
+field_value_check = Table(
+    "field_value_check", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("field_value_id", BigInteger, ForeignKey("field_value.id"), nullable=False),
+    Column("check_name", Text, nullable=False),
+    Column("result", Text, nullable=False),
+    Column("evidence", JSONB, nullable=False),
+    _run(),
+    _ts(),
+)
+
+merge_event = Table(
+    "merge_event", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("entity_type", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("survivor_id", BigInteger, nullable=False),
+    Column("merged_ids", ARRAY(BigInteger), nullable=False),
+    Column("confidence", Numeric(5, 4)),
+    Column("evidence", JSONB, nullable=False),
+    _run(),
+    _decision(),
+    _ts(),
+)
+
+grade = Table(
+    "grade", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), nullable=False),
+    Column("grade", Text),
+    Column("reasons", JSONB, nullable=False),
+    _run(),
+    _decision(),
+    _ts(),
+)
+
+baseline_sample = Table(
+    "baseline_sample", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("kind", Text, nullable=False),
+    Column("seed", BigInteger, nullable=False),
+    Column("parameter_set_id", Integer, ForeignKey("parameter_set.id"), nullable=False),
+    _run(),
+    _ts("drawn_at"),
+)
+
+baseline_member = Table(
+    "baseline_member", metadata,
+    Column("sample_id", Integer, ForeignKey("baseline_sample.id"), primary_key=True),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), primary_key=True),
+    Column("source_record_id", BigInteger, ForeignKey("source_record.id"), nullable=False),
+    Column("segment", Text, nullable=False),
+    Column("decade", Integer),
+    Column("review_item_id", BigInteger, ForeignKey("review_item.id"), nullable=False),
+)
+
+baseline_label = Table(
+    "baseline_label", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("sample_id", Integer, nullable=False),
+    Column("recording_id", BigInteger, nullable=False),
+    Column("field", Text, nullable=False),
+    Column("value", JSONB),
+    Column("decision_id", BigInteger, ForeignKey("decision.id"), nullable=False),
+    _ts(),
+)
+
+popularity_match = Table(
+    "popularity_match", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("list_entry_record_id", BigInteger, ForeignKey("source_record.id"), nullable=False),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), nullable=False),
+    Column("score", Numeric(5, 4)),
+    _run(),
+    _decision(),
+    _ts(),
+)
+
+HISTORY_TABLES: tuple[str, ...] = (
+    "parameter_set", "source_history", "source_record", "snapshot_freeze",
+    "recording", "work", "album", "person",
+    "field_value", "field_value_source", "field_value_check",
+    "decision", "merge_event", "grade",
+    "baseline_sample", "baseline_member", "baseline_label", "popularity_match",
+)
+"""Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
+
+WORKING_TABLES: tuple[str, ...] = (
+    "source", "source_snapshot", "pipeline_run", "review_item", "curator",
+)
+"""Tables the application role may update (G-6)."""

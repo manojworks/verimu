@@ -1,0 +1,27 @@
+"""Settings for the catalog package, read from VERIMU_* environment variables or `.env`."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="VERIMU_", env_file=".env", extra="ignore")
+
+    catalog_db_url: str
+    """Catalog DB as the application role (no UPDATE or DELETE on history tables)."""
+
+    catalog_owner_db_url: str | None = None
+    """Catalog DB as the owner role. Used only to run migrations."""
+
+    source_db_url: str | None = None
+    """Source database, read-only account."""
+
+    lyrics_roman_dir: Path | None = None
+    lyrics_devanagari_dir: Path | None = None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

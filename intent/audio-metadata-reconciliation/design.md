@@ -80,27 +80,39 @@ The vocal separation and ASR steps of the audio stage run on a separate **audio 
 | Reporter | Quality report from SQL views | §14 |
 | Exporter | Versioned catalog export | §15 |
 
-**Code layout** (one repository, one Python package):
+**Code layout.** One repository and one Python distribution, `verimu`. Each code base that does a distinct job is its own package under `src/verimu/`. The golden catalog is the package **`verimu.catalog`**. Later code bases, such as Increment 2 matching, sit beside it as sibling packages (for example `verimu.matching`).
 
 ```
 src/verimu/
-  adapters/      pg_source, lyrics_files, audio_inventory, musicbrainz, wikidata,
-                 popularity_lists
-  seed/          seed values from the source snapshots (§5.6)
-  model/         table definitions, migrations
-  normalize/     script, devanagari, roman, keys, transliterate
-  resolve/       blocking, features, scoring, merges
-  reconcile/     classify, route
-  audio/         link, separate, asr, lyrics_check
-  score/         confidence, calibration
-  review/        queue, web app (routes, templates)
-  audit/         cohorts, sampling
-  grade/
-  report/
-  export/
-  cli.py         one command per pipeline stage
-tests/
+  cli.py           top-level command; mounts each package's commands as a group
+  catalog/
+    config.py, db.py
+    cli.py         the "catalog" command group: one command per pipeline stage
+    model/         table definitions, migrations (the catalog DB belongs to this package)
+    history/       the only writer of field values: propose, decide, supersede; pipeline runs
+    registry/      source registry, parameter sets
+    adapters/      pg_source, lyrics_files, popularity_lists, survey, audio_inventory,
+                   musicbrainz, wikidata
+    seed/          seed values from the source snapshots (§5.6)
+    normalize/     script, devanagari, roman, keys, transliterate
+    popularity/    list matching, segments (§14.1)
+    baseline/      draw, labels (§14)
+    resolve/       blocking, features, scoring, merges
+    reconcile/     classify, route
+    audio/         link, separate, asr, lyrics_check
+    score/         confidence, calibration
+    review/        queue, decisions, time logging, search, web app (routes, templates)
+    audit/         cohorts, sampling
+    grade/
+    report/
+    export/
+tests/catalog/
 ```
+
+**Package rules**
+- Commands are grouped by package, for example `verimu catalog seed` and `verimu catalog serve`.
+- Configuration and database helpers start inside `catalog/`. A shared package is created only when a second package actually needs something.
+- Other packages read the catalog only through its versioned export (§15) or its public views. They never import catalog internals and never write to the catalog DB.
 
 **Main libraries (versions pinned at implementation):**
 - SQLAlchemy and Alembic: schema and migrations.
@@ -135,15 +147,15 @@ Covers FR-01, FR-02, FR-03 and FR-60.
 | `wikidata` | Wikidata SPARQL endpoint | Query results, including statement references | Q-ID and property |
 | `popularity_lists` | A spreadsheet template the product owner fills in, one row per list entry: list, publisher, kind, date, title, film, year (§14.1) | Each list's entries, one snapshot per list | List ID and entry number |
 
-**Source survey and mapping (G-7).** The source database's schema is not documented. Before the first ingest, `verimu survey pg` reads it with the read-only role and reports tables, columns, types, primary keys, row counts, null rates, encoding problems and which columns hold lyrics. It writes a draft `config/source_mapping.yaml`, which maps source columns to catalog fields. The mapping is reviewed by hand before the seed (§5.6) runs, and its version is recorded on every seeded value.
+**Source survey and mapping (G-7).** The source database's schema is not documented. Before the first ingest, `verimu catalog survey pg` reads it with the read-only role and reports tables, columns, types, primary keys, row counts, null rates, encoding problems and which columns hold lyrics. It writes a draft `config/source_mapping.yaml`, which maps source columns to catalog fields. The mapping is reviewed by hand before the seed (§5.6) runs, and its version is recorded on every seeded value.
 
 The external sources are queried, not mirrored. About 10,000 songs at a few requests each takes several hours of rate-limited calls, done once per snapshot and fully cached. A MusicBrainz data dump is the fallback if query volume grows.
 
 **Closed snapshots.** When an adapter finishes, it writes the record count and content hash and closes the snapshot. A database trigger blocks any further insert into a closed snapshot, so every snapshot is immutable.
 
-**Frozen baseline.** `verimu snapshot freeze` marks the first complete snapshot of `pg_source` and of each lyrics folder as `is_frozen_baseline = true`. It refuses if a frozen baseline already exists or if any of these snapshots is not closed. FR-60 and FR-61 measure "before" against this snapshot.
+**Frozen baseline.** `verimu catalog snapshot freeze` records the first complete snapshot of `pg_source` and of each lyrics folder in the append-only table `snapshot_freeze`. It refuses if a frozen baseline already exists or if any of these snapshots is not closed. FR-60 and FR-61 measure "before" against this snapshot.
 
-**Freeze before the first decision (G-9).** FR-60 requires the frozen snapshot to exist before the first cleanup decision. A trigger on `decision` rejects any decision that creates a field value while no frozen baseline exists.
+**Freeze before the first decision (G-9).** FR-60 requires the frozen snapshot to exist before the first cleanup decision. A trigger on `decision` rejects every decision while no frozen baseline exists.
 
 **Source registry (FR-02)**
 - The registry is the table `source(id, name, tier, independence_group, usage_notes)`. Every change appends a row to `source_history` with the decision, its evidence and the curator.
@@ -164,8 +176,8 @@ The external sources are queried, not mirrored. About 10,000 songs at a few requ
 Covers FR-10 to FR-15, NFR-01 and NFR-02.
 
 ### 5.1 Entities
-- `recording(id)`, `work(id)`, `album(id, type)`, `person(id, kind)` and `audio_asset(sha256, …)` carry only identity.
-- `person_member(group_id, member_id)` links a group to its member persons.
+- `recording(id)`, `work(id)`, `album(id)`, `person(id)` and `audio_asset(sha256, …)` carry only identity, plus the run or decision that created them.
+- Album type, person kind and a group's member persons (the `members` field, a list of person IDs) are field values like any other attribute. Member links therefore follow the person-merge review rules (FR-23).
 - Every attribute, including names, titles, years, credits and the audio link, is a field value (§5.2). This means one mechanism provides history, provenance and status for everything.
 
 **Credits are field values.** For example, *singers* is one field value whose value is an ordered list of person IDs, plus `order_status`: `credited` or `unspecified` (spec §5, field definitions). Status and review apply to the list as a whole. A `credit` view expands current credit values for queries and export.
@@ -193,8 +205,9 @@ Related tables:
 - `field_value_check(field_value_id, check, result, evidence jsonb)` records lyrics and audio checks (pass, fail or not checkable).
 
 **History tables and working tables (G-6)**
-- **History tables** are append-only: `source_history`, `source_snapshot` (once closed), `source_record`, `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade` and `baseline_label`.
-- **Working tables** may change: `review_item` (its `state` moves from open to done or superseded), `curator`, and the session table. Their changes need no history, because every outcome that matters is recorded in a history table: a review item is closed by a `decision` row.
+- **History tables** are append-only: `parameter_set`, `source_history`, `source_snapshot` (once closed), `source_record`, `snapshot_freeze`, the entity tables (`recording`, `work`, `album`, `person`), `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade`, `baseline_sample`, `baseline_member`, `baseline_label` and `popularity_match`.
+- A change to parameters is a new `parameter_set`; earlier sets never change, so every run stays reproducible.
+- **Working tables** may change: `source` (the registry's current state; every change is also appended to `source_history`), `pipeline_run` (its status when it finishes), `review_item` (its `state` moves from open to done or superseded), `curator`, and the session table. Their changes need no history, because every outcome that matters is recorded in a history table: a review item is closed by a `decision` row.
 
 **How append-only is enforced**
 - Migrations run as an owner role. The application's database role has no UPDATE or DELETE rights on history tables. A trigger rejects them anyway, as a second guard.
@@ -225,7 +238,7 @@ Related tables:
 | `export` | `id, run_id, last_decision_id, schema_version, created_at, manifest` |
 | `baseline_sample` | `id, seed, drawn_at, parameter_set_id, kind (initial or fresh)` |
 | `baseline_member` | `sample_id, recording_id, source_record_id, segment, decade, review_item_id` |
-| `baseline_label` | `member_id, field, value, evidence_kind, citation, justification, decision_id, created_at` (append-only; G-5) |
+| `baseline_label` | `sample_id, recording_id, field, value, decision_id, created_at` (append-only; G-5). One decision per field carries that field's evidence. |
 | `popularity_match` | `list_entry_record_id, recording_id, score, run_id or decision_id` |
 
 ### 5.5 Where corrections are stored
@@ -245,7 +258,7 @@ The source database, the lyrics folders and the audio store are read-only inputs
 ### 5.6 Seed values (G-1, G-3)
 The song page, search and curator-raised items (§11.6) are delivered in M1, but the reconciler (§8) that normally creates catalog values arrives in M2. A **seed** stage fills the gap.
 
-`verimu seed` reads the frozen `pg_source` and lyrics snapshots through the reviewed mapping (§4) and:
+`verimu catalog seed` reads the frozen `pg_source` and lyrics snapshots through the reviewed mapping (§4) and:
 - creates one recording per source song row, and one album per distinct album or film value;
 - creates **one person per distinct raw spelling** of a name, after NFC normalization and whitespace trimming. Nothing is merged, because person merges must always be reviewed (FR-23); M3 proposes the merges;
 - writes each mapped column as a *proposed* field value with `method = source_seed`, the mapping version as `method_version`, and a `field_value_source` row pointing to its source record;
@@ -563,7 +576,7 @@ Every grade change appends a row to `grade`.
 Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 
 **Baseline workflow (FR-60, FR-61)**
-1. `verimu baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
+1. `verimu catalog baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
 2. The curator verifies each sampled record field by field, as one blind band-3 item per record (§11.2). The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
@@ -612,7 +625,7 @@ Rules for the set of lists:
 **Effort.** Collecting the lists is a one-off task of a few hours, which needs no curator time. Ambiguous matches cost curator time in band 5, so lists without film names should be avoided.
 
 **Report build.**
-- `verimu report` builds the report from SQL views into dated Markdown and HTML files.
+- `verimu catalog report` builds the report from SQL views into dated Markdown and HTML files.
 - The template has **no slot for an unsplit figure**: every metric macro takes a segment argument and renders popular and long-tail side by side, with any overall figure placed next to them. This enforces AC-10 structurally.
 
 **Report contents**
@@ -631,7 +644,7 @@ Rules for the set of lists:
 ## 15. Export
 Covers FR-53 and AC-11.
 
-`verimu export` writes a directory `exports/<export_id>/` containing:
+`verimu catalog export` writes a directory `exports/<export_id>/` containing:
 - **`manifest.json`**: export ID, schema version, run ID, last decision ID included, `parameter_set` ID, snapshot IDs, code SHA and record counts;
 - **JSON Lines files**: `recordings.jsonl`, `persons.jsonl`, `albums.jsonl`, `works.jsonl`;
 - **JSON Schema files** for each.
@@ -657,9 +670,9 @@ Covers NFR-01 to NFR-04.
 - its model versions, with model outputs cached by input hash;
 - the human decisions up to a given decision ID.
 
-All random choices use stored seeds, and all iteration orders are sorted. The command `verimu replay <run_id>` reruns a stage into a scratch schema and compares the result.
+All random choices use stored seeds, and all iteration orders are sorted. The command `verimu catalog replay <run_id>` reruns a stage into a scratch schema and compares the result.
 
-**Auditability (NFR-01).** The command `verimu history <entity> <field>`, and the same view in the app, prints the supersedes chain with sources, methods, decisions, evidence and times.
+**Auditability (NFR-01).** The command `verimu catalog history <entity> <field>`, and the same view in the app, prints the supersedes chain with sources, methods, decisions, evidence and times.
 
 **Operations**
 - A nightly `pg_dump` of the catalog DB, kept for 30 days, plus a weekly off-server copy.
