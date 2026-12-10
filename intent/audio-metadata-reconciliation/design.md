@@ -7,7 +7,12 @@ This document says **how** Increment 1 will be built: components, storage, data 
 ## 1. Starting point and assumptions
 
 ### Known facts
-- **Metadata.** About 10,000 songs in a PostgreSQL database on a separate server. The data is noisy. Lyrics are stored in the same tables as the metadata.
+- **Metadata.** **69,940 songs** in one table, `public.songs`, in the PostgreSQL 16 database `manjodb` on a separate server, read through a read-only account. The table has one row per song, keyed by `song_id`, with titles in both scripts, film/album, release year (1931–2024), credits as text lists (singers, music directors, lyricists, actors), categories, and lyrics in both scripts. A first profile (2026-12-10) found:
+  - fields are mostly filled: 89 % of songs have all six core fields; Devanagari titles 85 %; Roman lyrics 82 %, Devanagari lyrics 68 %. Filled is not the same as correct, which the baseline measures;
+  - about 2 % of rows look like duplicates by comparison key (title with album, or title with singers);
+  - about 7,200 rows sit on compilation-like albums (spanning several years or composers), which are likely re-releases of film songs listed elsewhere; 1,673 are tagged as remixes;
+  - a third of the songs are from the 2000s and 2010s.
+- **Scope.** The whole collection is processed, and curator work concentrates on a **focus set** of about 10,000 recordings (spec FR-04 to FR-06; §14.2).
 - **Lyrics files.** Two folders of plain text files, one in Roman script and one in Devanagari (Hindi). Each file is named by the primary key of its song's row in the source table. Not every song has lyrics.
 - **Audio.** Audio files sit in raw storage on another server and are **not linked** to any metadata. Some have embedded tags, and some are named after the song title.
 - **People.** One curator, with a budget of 4 person-hours per week (spec §3, FR-48).
@@ -26,7 +31,7 @@ Each assumption below is a working default. Changing one changes the design only
 | A-6 | The audio files are copied into a content-addressed store on the catalog server, so that a file changed or removed at the source cannot break reproducibility. | §4 |
 
 ### Scale
-At 10,000 songs, every dataset except audio fits comfortably in one PostgreSQL instance and in memory. This design therefore avoids distributed tools, job schedulers and message queues. Pipeline stages are ordinary command-line jobs started by hand or by cron.
+At 70,000 songs, every dataset except audio still fits comfortably in one PostgreSQL instance and in memory. This design therefore avoids distributed tools, job schedulers and message queues. Pipeline stages are ordinary command-line jobs started by hand or by cron.
 
 ## 2. Consequences of the starting data
 
@@ -38,6 +43,7 @@ These points shape the rest of the design.
 4. **Independent agreement must come from outside.** The source database, the lyrics files and the audio tags are all in the unknown-lineage group. So *agree* (FR-30) needs MusicBrainz or Wikidata, and those two are not automatically independent of each other (§7.3). For long-tail songs with no external coverage, every core field is single-source and needs human verification (FR-31). The spec already accepts this (spec §13, Q1).
 5. **The popularity signal blocks the baseline sample.** The baseline sample (FR-60) must be split between popular and long-tail songs, so the signal (P-08, spec open question 2) must be chosen before the sample is drawn. The frozen snapshot can be taken before then (decision D-1).
 6. **Curator time is the bottleneck.** Delivery is ordered so the curator can start useful work as early as possible (§18).
+7. **The pipeline covers everything; people cover the focus set.** Every stage runs on all 70,000 recordings, and duplicate detection always looks across the whole collection. Review items, the baseline and audits are limited to the focus set (§14.2), which is drawn once the popularity segments exist.
 
 ## 3. Architecture
 
@@ -149,7 +155,7 @@ Covers FR-01, FR-02, FR-03 and FR-60.
 
 **Source survey and mapping (G-7).** The source database's schema is not documented. Before the first ingest, `verimu catalog survey pg` reads it with the read-only role and reports tables, columns, types, primary keys, row counts, null rates, encoding problems and which columns hold lyrics. It writes a draft `config/source_mapping.yaml`, which maps source columns to catalog fields. The mapping is reviewed by hand before the seed (§5.6) runs, and its version is recorded on every seeded value.
 
-The external sources are queried, not mirrored. About 10,000 songs at a few requests each takes several hours of rate-limited calls, done once per snapshot and fully cached. A MusicBrainz data dump is the fallback if query volume grows.
+The external sources are queried, not mirrored. About 70,000 songs at a few requests each takes roughly two to three days of rate-limited calls, done once per snapshot and fully cached. Focus-set recordings are queried first, so reconciliation of the focus set can start before the rest finishes. A MusicBrainz data dump is the fallback if query volume grows.
 
 **Closed snapshots.** When an adapter finishes, it writes the record count and content hash and closes the snapshot. A database trigger blocks any further insert into a closed snapshot, so every snapshot is immutable.
 
@@ -232,7 +238,7 @@ Related tables:
 | `audit_round` | `id, started_at, seed, parameter_set_id, state` |
 | `audit_sample` | `audit_round_id, field_value_id or merge_event_id, weight, review_item_id, outcome` |
 | `grade` | `recording_id, grade, reasons jsonb, run_id or decision_id, created_at` (append-only) |
-| `parameter_set` | `id, values jsonb (P-01 to P-10, curator budget, scorer weights), created_at, note` |
+| `parameter_set` | `id, values jsonb (P-01 to P-11, curator budget, scorer weights), created_at, note` |
 | `pipeline_run` | `id, stage, code_sha, parameter_set_id, snapshot_ids, model_versions jsonb, started_at, finished_at, status` |
 | `curator` | `id, name, password_hash, role (curator or adjudicator), active` |
 | `export` | `id, run_id, last_decision_id, schema_version, created_at, manifest` |
@@ -240,6 +246,8 @@ Related tables:
 | `baseline_member` | `sample_id, recording_id, source_record_id, segment, decade, review_item_id` |
 | `baseline_label` | `sample_id, recording_id, field, value, decision_id, created_at` (append-only; G-5). One decision per field carries that field's evidence. |
 | `popularity_match` | `list_entry_record_id, recording_id, score, run_id or decision_id` |
+| `focus_set` | `id, version, rules jsonb, seed, parameter_set_id, reason, run_id, created_at` (append-only; one row per version, §14.2) |
+| `focus_member` | `focus_set_id, recording_id, reason (popular or drawn)` (append-only) |
 
 ### 5.5 Where corrections are stored
 The source database, the lyrics folders and the audio store are read-only inputs (A-2). **The catalog DB is the system of record** for everything Increment 1 produces, including every curator correction.
@@ -310,7 +318,7 @@ The comparison key is used only for matching and is never shown as a value (FR-2
 Covers FR-22, FR-23 and FR-24.
 
 ### 7.1 Candidate generation (blocking)
-Candidates are pairs that share a key prefix: title key, plus album key or year ± 1. For persons, candidates share a name key or are close in phonetic edit distance. At 10,000 songs this gives a small candidate set, so it is cheap.
+Candidates are pairs that share a key prefix: title key, plus album key or year ± 1. For persons, candidates share a name key or are close in phonetic edit distance. At 70,000 songs this still gives a manageable candidate set. Blocking always runs across the whole collection (spec FR-04).
 
 ### 7.2 Scoring
 Each candidate pair gets a feature vector:
@@ -467,6 +475,8 @@ All open items sit in `review_item` with a band (FR-48) assigned when the item i
 
 This is spec FR-41 within FR-48. The curator can also filter by field, decade, person, album and item kind.
 
+**Focus filter (spec FR-06).** A pipeline stage creates a review item only if the item affects at least one recording in the current focus set: the recording itself for field items, either side for a merge, and any crediting recording for a person merge. Curator-raised items (§11.6) are allowed on any recording. Items for recordings outside the focus set are not created and later revived; when the focus set grows, the next pipeline run creates the items for the new members.
+
 **Projection (FR-48, FR-66).** For each band, the median `seconds_spent` of past decisions of the same kind (or a seed estimate before there is data) is multiplied by the open count. That total is divided by the weekly budget to give projected weeks. Cohorts with provisionally accepted values that have no audit yet are listed.
 
 ### 11.2 Item screen
@@ -543,6 +553,8 @@ Covers FR-44, FR-45 and FR-46.
 
 **Cohorts.** Each provisionally accepted value, and each provisional merge or link, is assigned a cohort key: *field × agreeing-source combination × decade × segment*. Cohort IDs are stable, because each is a hash of its key.
 
+**Audit population (spec FR-06).** Only values and merges of focus recordings are cohort members. A provisionally accepted value outside the focus set has no cohort and counts as unaudited, so the grader never treats it as passing (§13).
+
 **Audit rounds.** An audit round is started by a command. For each cohort with unaudited members, it:
 1. computes a **risk weight** for each member from the FR-44 factors: long-tail, credit field, variant distance, lowest tier, the cohort's past error rate, and the decade's baseline error rate (all 1.0 until the baseline exists). The multiplier for each factor is stored in `parameter_set`;
 2. draws `min(P-07, cohort size)` members by **weighted sampling without replacement** (Efraimidis–Spirakis), using a random seed stored in `audit_round`, so the draw can be reproduced;
@@ -566,7 +578,7 @@ A cohort *passes* a round when its error rate is at or below P-06. The grader re
 ## 13. Grader
 Covers FR-50, FR-51 and FR-52.
 
-**Inputs.** The grader is a pure function of a recording's current field values, its credited persons' confirmation state, and the latest audit state of the cohorts involved. A person counts as **confirmed** when a curator decision has verified its canonical name in at least one script, or confirmed a merge into it.
+**Inputs.** The grader is a pure function of a recording's current field values, its credited persons' confirmation state, and the latest audit state of the cohorts involved. Recordings outside the focus set are graded by the same function; their provisionally accepted values have no cohort, so they reach Gold only through human verification. A person counts as **confirmed** when a curator decision has verified its canonical name in at least one script, or confirmed a merge into it.
 
 **Rules.** The function applies spec FR-50 literally:
 - title is satisfied by either script form;
@@ -587,7 +599,7 @@ Every grade change appends a row to `grade`.
 Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 
 **Baseline workflow (FR-60, FR-61)**
-1. `verimu catalog baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
+1. `verimu catalog baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records **from the focus set** (§14.2) with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
 2. The curator verifies each sampled record field by field, as one blind band-3 item per record (§11.2). The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
@@ -635,6 +647,22 @@ Rules for the set of lists:
 
 **Effort.** Collecting the lists is a one-off task of a few hours, which needs no curator time. Ambiguous matches cost curator time in band 5, so lists without film names should be avoided.
 
+### 14.2 Focus set (spec FR-05, FR-06)
+The focus set is drawn by `verimu catalog focus draw`, after the popularity segments exist (§14.1) and before the baseline draw.
+
+1. **Candidates: originals only.**
+   - Remix recordings are excluded: those the source tags with a remix category.
+   - Compilation re-releases are excluded. A recording counts as one when its album looks like a compilation (it spans more than two release years or more than four music-director sets, or the album name has compilation words such as *hits*, *best of* or *collection*) **and** another recording in the collection shares its title key and singer keys on a non-compilation album. The original stays a candidate.
+   - Until M3, duplicates are found by comparison keys only. Confirmed merges from M3 refine this for later versions of the focus set.
+2. **Popular recordings.** Every candidate in the popular segment (P-08) is included.
+3. **Long-tail draw.** The rest of P-11 is a random draw of long-tail candidates, stratified by decade in proportion to the collection, using a seed stored on the `focus_set` row. Recordings with no release year form their own stratum.
+4. **Record.** The rules, the parameter set, the seed and every member are stored. Rebuilding with the same snapshot, segments and seed gives the same set (spec AC-13).
+5. **Growth.** A new version is a superset of the previous one, with its reason. Members are never removed in this increment (spec FR-06).
+
+**Expected size.** With about 70,000 recordings and a 10 % per-decade popular share, at most about 7,000 recordings can be popular; with the curated lists, fewer are likely to match. The long-tail draw fills the rest. If popular candidates alone exceed P-11, the draw stops and the product owner decides (spec FR-05).
+
+**In the report.** Error rates, calibration and audit health describe the focus set and say so. Record counts and grade shares are shown for the focus set and for the whole collection side by side.
+
 **Report build.**
 - `verimu catalog report` builds the report from SQL views into dated Markdown and HTML files.
 - The template has **no slot for an unsplit figure**: every metric macro takes a segment argument and renders popular and long-tail side by side, with any overall figure placed next to them. This enforces AC-10 structurally.
@@ -660,7 +688,7 @@ Covers FR-53 and AC-11.
 - **JSON Lines files**: `recordings.jsonl`, `persons.jsonl`, `albums.jsonl`, `works.jsonl`;
 - **JSON Schema files** for each.
 
-Each recording carries its grade and reasons. Each field carries:
+The export covers the whole collection (spec FR-04). Each recording carries `in_focus`, its grade and reasons, and the manifest names the focus-set version. Each field carries:
 - value;
 - status and its FR-52 label;
 - confidence;
@@ -719,13 +747,14 @@ All random choices use stored seeds, and all iteration orders are sorted. The co
 | AC-10 | A template test: rendering any metric without a segment raises an error. A decade table is present. |
 | AC-11 | Load the export with a separate reader against the JSON Schemas, and check record and field counts against the database. |
 | AC-12 | Weekly capacity totals equal the sum of logged `seconds_spent`. A queue test checks band order. |
+| AC-13 | Rebuilding the focus set from its stored rules, snapshot, segments and seed gives the same members. An SQL query finds no pipeline-created review item that affects only recordings outside the focus set. The export's record count equals the collection's. |
 
 ## 18. Delivery milestones
 The milestones are ordered so the curator, the scarcest resource, can start useful work early.
 
 | Milestone | Delivers | Curator can |
 |---|---|---|
-| **M1 Foundations** | Catalog DB schema with append-only guards. Source registry. Source survey and mapping. `pg_source`, `lyrics_files` and `popularity_lists` adapters. Frozen snapshot. Comparison keys (§6 steps 1–5). Seed values (§5.6). Curator app skeleton: login, item screen, evidence form, time logging, song page and search (§11.6). Popularity matching and baseline draw (once D-1 is decided). | Start the baseline sample (band 3). Flag and correct values on the song page. |
+| **M1 Foundations** | Catalog DB schema with append-only guards. Source registry. Source survey and mapping. `pg_source`, `lyrics_files` and `popularity_lists` adapters. Frozen snapshot. Comparison keys (§6 steps 1–5). Seed values (§5.6). Curator app skeleton: login, item screen, evidence form, time logging, song page and search (§11.6). Popularity matching, focus set draw (§14.2) and baseline draw (once D-1 is decided). | Start the baseline sample (band 3). Flag and correct values on the song page. |
 | **M2 Normalize and reconcile** | Transliteration proposals. MusicBrainz and Wikidata adapters with external linking. Reconciler and routing. Scorer v1. Queue bands 1 and 5. | Resolve core conflicts (band 1). |
 | **M3 Entity resolution** | Duplicate detection, person and group merges, version detection, merge undo, alias feedback (FR-47). | Confirm person merges (band 2). |
 | **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR on the audio worker (§9.6), audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
@@ -738,6 +767,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | Spec item | Design section |
 |---|---|
 | FR-01, FR-02, FR-03 | §4, §7.3 |
+| FR-04, FR-05, FR-06 | §2 (point 7), §11.1 (focus filter), §12 (audit population), §14.2, §15 |
 | FR-10 to FR-15 | §5 |
 | FR-20, FR-21 | §6 |
 | FR-22, FR-23, FR-24 | §7 |
@@ -755,8 +785,8 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | NFR-04 | §11.4 |
 | NFR-05 | §11.2 |
 | NFR-06 | §16 |
-| AC-01 to AC-12 | §17 |
-| P-01 to P-10, curator budget | `parameter_set` (§5.4) |
+| AC-01 to AC-13 | §17 |
+| P-01 to P-11, curator budget | `parameter_set` (§5.4) |
 
 ## 20. Risks
 
@@ -781,3 +811,4 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | D-5 | **Rule for audio links**, which the spec does not state explicitly. | M4 | Treat as a recording merge: provisionally accepted and audited at or above P-05, otherwise reviewed in band 5. The circularity guard (§9.4) applies. |
 | D-6 | Lyrics files and database lyrics disagree. Which wins for display once a curator has not yet decided? | M2 | Neither: the field is disputed until reviewed, as FR-31 says. Listed here only so the volume can be watched. |
 | D-7 | **Write-back to the source database.** Should curator corrections ever be written back to the original database, for other systems that still use it? | Before Increment 2 | No, for Increment 1. The catalog DB is the system of record, and the versioned export (§15) is the only output. A write-back, if needed later, can be built from the export without changing this design. |
+| D-8 | **Scope: the collection holds about 70,000 songs, not 10,000.** Process all of them, or sample? | M1 | **Decided 2026-12-10:** process the whole collection and concentrate curator work on a focus set of about 10,000 recordings (spec FR-04 to FR-06, P-11; §14.2). |

@@ -1,5 +1,5 @@
 # Spec: Increment 1, golden catalog
-Author: Manoj Saxena. Status: accepted. Date: 2026-12-06.
+Author: Manoj Saxena. Status: accepted. Date: 2026-12-06. Revised 2026-12-10: the whole collection is processed and curator work concentrates on a focus set (FR-04 to FR-06).
 Implements: [intent.md](intent.md), Increment 1.
 
 This is a functional spec. It says what the system must do and how success is checked. It does not choose technology, storage, models or vendors; those belong in a separate design document.
@@ -14,7 +14,8 @@ This is a functional spec. It says what the system must do and how success is ch
 This catalog is the trusted base that Increment 2 (two-way matching) is built and evaluated on.
 
 **In scope**
-- Cleaning, normalizing, deduplicating and cross-checking the existing metadata and lyrics.
+- Cleaning, normalizing, deduplicating and cross-checking the existing metadata and lyrics, for the **whole collection** (about 70,000 recordings; FR-04).
+- Concentrating curator review, auditing and quality measurement on a **focus set** of about 10,000 recordings (FR-05, FR-06).
 - Using available audio only to support verification (for example, checking that lyrics belong to the right song, or detecting duplicate recordings).
 - A review workflow for curators, including risk-weighted auditing.
 - Grading of records and fields.
@@ -29,6 +30,23 @@ This catalog is the trusted base that Increment 2 (two-way matching) is built an
 - Training a singer-identification model.
 
 **Assumption on permissions.** All permissions in `permissions-tracker.xlsx` (P01–P12) are assumed granted for this increment, and the tracker is not consulted during design. It is reviewed against the final terms at the Release gate (NFR-06). Any permission not granted then is handled as a change to this spec.
+
+### Collection and focus set
+The existing collection holds about 70,000 recordings, seven times the 10,000 first assumed. At 4 curator hours a week (FR-48) only a small part of it can ever be reviewed by hand. The whole collection is therefore processed by the pipeline, and human effort is concentrated on a focus set.
+
+- **FR-04** **Whole collection.** Every recording in the collection is ingested, normalized, checked for duplicates, reconciled, graded and exported. Duplicate detection always considers the whole collection, so a duplicate is found even when only one of its copies is in the focus set.
+- **FR-05** **Focus set.** Curator work in this increment concentrates on a focus set of about P-11 recordings, chosen by these rules, in order:
+  1. **Originals only.** Remix recordings are excluded, and so are recordings that repeat another recording of the collection on a compilation album. The original is kept.
+  2. **Every popular recording** (P-08) is included.
+  3. **The rest is a random draw** of long-tail recordings, stratified by decade in proportion to the collection, with a recorded seed.
+
+  How complete or clean a record looks is never a selection criterion: choosing the cleanest records would make the error rates look better than the catalog really is. The focus set is chosen once the popularity segments exist (open question 2). Its rules, seed and members are recorded, so it can be reproduced. If the popular recordings alone exceed P-11, the product owner decides whether to raise P-11 or to take the highest-scoring ones.
+- **FR-06** **Effect of the focus set.**
+  - **Review queue:** an item enters the queue (FR-40) only if it affects at least one focus recording. A person merge affects every recording that credits the person. Curators can still flag and correct any recording, in or outside the focus set.
+  - **Baseline and audits** draw only from focus recordings (FR-44, FR-60). An audit result applies only to the focus members of a cohort. A provisionally accepted value outside the focus set counts as unaudited, so it cannot support Gold (FR-50) or be labelled verified (FR-52).
+  - **Reporting** describes the focus set, and shows coverage for the whole collection (FR-64).
+  - **Export** includes the whole collection, with each recording marked as in or outside the focus set (FR-53).
+  - **Changes:** the product owner can enlarge the focus set. Every change is recorded with its date, rules and reason. Recordings are not removed from the focus set in this increment.
 
 ## 2. Glossary
 
@@ -50,6 +68,7 @@ This catalog is the trusted base that Increment 2 (two-way matching) is built an
 | **Core fields** | The fields a record must have right to reach Gold (P-01): title, film/album, release year, singers, music director/composer, lyricist. |
 | **Cohort** | The "group of records" from the intent: provisionally accepted field values that were accepted for the same reason. A cohort is defined by *field × agreeing-source combination × decade × popularity segment*. Audits are judged per cohort. |
 | **Popular / long-tail** | See below. |
+| **Focus set** | The recordings, about P-11 of them, on which curator review, audits, the baseline and quality figures concentrate in this increment (FR-05). Recordings outside it are still processed, graded and exported (FR-04). |
 | **Release (milestone)** | The first time catalog data is made available to registered end users. This happens in Increment 2 at the earliest. "Release" is used only in this sense in this spec. |
 
 **Popular and long-tail songs.** Every quality figure is reported separately for these two segments.
@@ -200,6 +219,8 @@ Entities:
   - baseline-sample items (FR-60);
   - audit samples (FR-44);
   - every value in a cohort returned to full review (FR-45).
+
+  Only items that affect at least one focus recording enter the queue (FR-06).
 - **FR-41** Within each priority band of FR-48, items are ordered:
   1. core fields before other fields;
   2. by the number of records the decision affects (a person merge affects every credit);
@@ -226,7 +247,7 @@ Entities:
   A value verified on an assertion is tagged *curator assertion*. It is always included in second review (FR-46) once second review is active; until then it is flagged *pending second review*. The time spent on each item is logged.
 
 ### Audit of provisionally accepted values
-- **FR-44** The pipeline draws a risk-weighted sample of **provisionally accepted** values and provisionally applied merges, for **blind** review. The reviewer sees the evidence but not the pipeline's chosen value. The risk weight increases with:
+- **FR-44** The pipeline draws a risk-weighted sample of **provisionally accepted** values and provisionally applied merges of focus recordings (FR-06), for **blind** review. The reviewer sees the evidence but not the pipeline's chosen value. The risk weight increases with:
   - the long-tail segment;
   - credit (name) fields compared with non-name fields;
   - large spelling distance between agreeing variants;
@@ -270,11 +291,11 @@ Entities:
   Each record's grade is stored with the reasons for it, that is, which fields keep it from the next grade up.
 - **FR-51** Each field carries its own status and confidence, independently of the record's grade.
 - **FR-52** No consumer of the catalog sees a value labelled verified unless its status is **verified**, or **provisionally accepted** in a cohort that passed audit. **Unknown** is a valid, visible outcome and is never filled with a guess.
-- **FR-53** The catalog is exported with, for each record, its grade and reasons, and for each field: value, status, confidence, sources and provenance. Exports are versioned and can be reproduced from the stored history.
+- **FR-53** The whole catalog is exported (FR-04) with, for each record, whether it is in the focus set, its grade and reasons, and for each field: value, status, confidence, sources and provenance. Exports are versioned and can be reproduced from the stored history.
 
 ## 9. Quality measurement and reporting
 
-- **FR-60** **Baseline sample.** Before the first cleanup decision is applied, the system takes a **frozen snapshot** of the original data. The snapshot is never changed during this increment. A stratified random sample of P-10 records, drawn from the snapshot, is hand-verified field by field by curators. It is split evenly between popular and long-tail.
+- **FR-60** **Baseline sample.** Before the first cleanup decision is applied, the system takes a **frozen snapshot** of the original data. The snapshot is never changed during this increment. A stratified random sample of P-10 records, drawn from the focus recordings in the snapshot (FR-06), is hand-verified field by field by curators. It is split evenly between popular and long-tail.
   - Cleanup can go ahead while the baseline is being verified, because the baseline refers to the snapshot, not the live catalog.
   - This sample is the reference for error rates. It is kept apart from the review queue and is not used to tune the pipeline.
   - **Known limitation:** while there is one curator (§3), the same person verifies the baseline and does the cleanup, so the two measures are not independent. The report states this.
@@ -285,6 +306,7 @@ Entities:
   - Every figure in FR-61 to FR-63 is reported separately for popular and long-tail.
   - No overall figure appears without the segmented figures beside it.
   - The report shows the record count and Gold share per decade (1950s onward), so that uneven coverage is visible.
+  - Error rates, calibration and audit figures (FR-61 to FR-63, FR-65) describe the focus set, and the report says so. Record counts and grade shares are shown for the focus set and for the whole collection side by side (FR-06).
 - **FR-65** **Audit and reviewer health.** The report lists cohorts audited, cohorts returned to full review, cohorts awaiting audit, and reviewer agreement rates. While FR-46 is suspended, it shows the share of decisions that are *single-reviewer*, and agreement rates as *not yet available*.
 - **FR-66** **Curator capacity.** The report shows hours used against the weekly budget, the backlog in each priority band of FR-48, and the projected weeks to clear each band.
 
@@ -304,6 +326,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 | P-08 | Popular / long-tail cut | top 10 % per decade by number of curated lists (nostalgia anthologies, radio programme lists); a recording on two or more lists is popular; no list = long-tail (proposed, pending product owner sign-off) |
 | P-09 | Share of reviewer decisions second-reviewed | 10 % |
 | P-10 | Baseline reference sample size | 400 records (200 popular, 200 long-tail) |
+| P-11 | Focus set size (FR-05) | about 10,000 recordings |
 | — | Weekly curator budget (FR-48) | 4 person-hours |
 
 ## 11. Non-functional requirements
@@ -336,6 +359,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 | AC-10 | The quality report has no overall accuracy figure without the popular/long-tail split, and it includes record count and Gold share per decade. | Constraint: honest quality reporting; scope: uneven coverage visible |
 | AC-11 | The catalog export (FR-53) can be read by a consumer with grades, statuses and provenance intact. | Hand-off to Increment 2 |
 | AC-12 | The capacity report's hours match the logged review time. Queue work is drawn in the band order of FR-48. | Curator capacity (§13) |
+| AC-13 | The focus set can be rebuilt from its recorded rules and seed. No queue item affects only recordings outside the focus set, except curator-raised items. Every recording of the collection appears in the export. | Scope: whole collection processed; curator effort focused |
 
 The intent's matching measure (the right record in the top result and the top five, for songs with reference audio) belongs to Increment 2 and is not tested here.
 
@@ -357,4 +381,5 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
 2. **Popularity signal for P-08.** **Proposed resolution, pending product owner sign-off:** curated lists, as defined in §2 and [design.md](design.md) §14.1. Still open: the product owner approves the final set of lists.
 3. **Intent open question 3 (limited availability).** Deferred to the Increment 2 spec; it does not affect Increment 1.
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
-5. **Second curator.** When is a second curator added? Until then, second review and adjudication are suspended (§3, FR-46), and the baseline and the cleanup are done by the same person (FR-60).
+5. **Widening the focus set.** When should the focus set grow beyond P-11, and by which rules (more popular songs, more long-tail, or a whole decade)? Decided by the product owner once measured review times (FR-66) show spare capacity.
+6. **Second curator.** When is a second curator added? Until then, second review and adjudication are suspended (§3, FR-46), and the baseline and the cleanup are done by the same person (FR-60).

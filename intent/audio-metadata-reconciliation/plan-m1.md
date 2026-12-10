@@ -107,7 +107,8 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 - **Match.** `verimu catalog lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
 - **Trial cut.** `verimu catalog segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under each boundary option. It writes nothing to the catalog. The product owner approves the final lists and the boundary rule on these figures ([d1-popularity-proposal.md](d1-popularity-proposal.md), step 2).
 - **Segment.** `verimu catalog segment` computes scores and segments per decade, with the approved boundary rule. It is recorded as a run.
-- **Draw.** `verimu catalog baseline draw` draws P-10 records from the frozen snapshot:
+- **Focus set.** `verimu catalog focus draw` draws the focus set (design §14.2; spec FR-05): originals only, every popular recording, then a seeded long-tail draw stratified by decade, up to P-11 (about 10,000). A migration adds the `focus_set` and `focus_member` tables and parameter set 2 with P-11.
+- **Draw.** `verimu catalog baseline draw` draws P-10 records from the focus set in the frozen snapshot:
   - half popular, half long-tail, spread across decades in proportion to their size within each segment;
   - with a stored seed, so the same seed gives the same sample;
   - creating one blind band-3 item per record.
