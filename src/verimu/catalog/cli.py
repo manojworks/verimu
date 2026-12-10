@@ -1,21 +1,32 @@
 """The `verimu catalog` command group."""
 
 import json
+from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 import typer
+import yaml
 
-from verimu.catalog import db
+from verimu.catalog import db, stages
+from verimu.catalog.adapters import pg_source, survey
 from verimu.catalog.config import get_settings
+from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
 from verimu.catalog.registry import parameters, sources
 
 app = typer.Typer(no_args_is_help=True, help="Build and curate the golden catalog.")
 db_app = typer.Typer(no_args_is_help=True, help="Catalog DB administration.")
 source_app = typer.Typer(no_args_is_help=True, help="Source registry (FR-02).")
-params_app = typer.Typer(no_args_is_help=True, help="Parameter sets (spec §10).")
+params_app = typer.Typer(no_args_is_help=True, help="Parameter sets (spec \u00a710).")
 app.add_typer(db_app, name="db")
 app.add_typer(source_app, name="source")
 app.add_typer(params_app, name="params")
+survey_app = typer.Typer(no_args_is_help=True, help="Read-only survey of a source (G-7).")
+ingest_app = typer.Typer(no_args_is_help=True, help="Snapshot a source (design \u00a74).")
+snapshot_app = typer.Typer(no_args_is_help=True, help="Snapshots and the frozen baseline.")
+app.add_typer(survey_app, name="survey")
+app.add_typer(ingest_app, name="ingest")
+app.add_typer(snapshot_app, name="snapshot")
 
 EvidenceOpt = Annotated[str, typer.Option("--evidence", help="Why the change is made.")]
 ByOpt = Annotated[str, typer.Option("--by", help="Who makes the change.")]
@@ -28,7 +39,17 @@ def _tier(value: str | None) -> int | None:
 
 
 def _app_engine():
-    return db.make_engine(get_settings().catalog_db_url)
+    url = get_settings().catalog_db_url
+    if not url:
+        _fail("VERIMU_CATALOG_DB_URL is not set.")
+    return db.make_engine(url)
+
+
+def _source_engine():
+    url = get_settings().source_db_url
+    if not url:
+        _fail("VERIMU_SOURCE_DB_URL is not set.")
+    return pg_source.make_source_engine(url)
 
 
 def _fail(message: str) -> None:
@@ -121,3 +142,101 @@ def params_show() -> None:
         set_id, values = parameters.current_parameter_set(conn)
     typer.echo(f"Parameter set {set_id}")
     typer.echo(json.dumps(values, indent=2, ensure_ascii=False))
+
+
+@survey_app.command("pg")
+def survey_pg(
+    report_dir: Annotated[Path, typer.Option(help="Where to write the report.")] = Path("reports"),
+    force: Annotated[bool, typer.Option(help="Overwrite an existing mapping file.")] = False,
+) -> None:
+    """Survey the source database and draft the column-to-field mapping."""
+    mapping_path = get_settings().mapping_path
+    if mapping_path.exists() and not force:
+        _fail(f"{mapping_path} exists and may have been reviewed; use --force to replace it.")
+    with _source_engine().connect() as conn:
+        facts = survey.server_facts(conn)
+        tables = [survey.survey_table(conn, t) for t in survey.list_tables(conn)]
+    if not tables:
+        _fail("The source account can see no tables.")
+    song_table = max(tables, key=lambda t: t.rows)
+    mapping, warnings = survey.draft_mapping(song_table)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report_path = report_dir / f"source-survey-{date.today():%Y-%m-%d}.md"
+    report_path.write_text(survey.report_markdown(facts, tables, warnings), encoding="utf-8")
+    mapping_path.parent.mkdir(parents=True, exist_ok=True)
+    header = ("# Draft mapping written by `verimu catalog survey pg`. Review every field, then\n"
+              "# set reviewed: true. Bump version on every later change.\n")
+    mapping_path.write_text(header + yaml.safe_dump(mapping, sort_keys=False, allow_unicode=True),
+                            encoding="utf-8")
+    typer.echo(f"Report: {report_path}")
+    typer.echo(f"Draft mapping: {mapping_path} (song table {song_table.table}, "
+               f"{song_table.rows} rows)")
+    for w in warnings:
+        typer.secho(f"Check: {w}", fg=typer.colors.YELLOW)
+
+
+@ingest_app.command("pg")
+def ingest_pg() -> None:
+    """Snapshot the mapped source tables, read-only and consistent."""
+    try:
+        mapping = stages.load_mapping(get_settings().mapping_path)
+    except stages.StageError as e:
+        _fail(str(e))
+    summary = stages.ingest_pg(_app_engine(), _source_engine(), mapping)
+    typer.echo(f"Snapshot {summary.id} of {summary.source}: {summary.record_count} records.")
+
+
+@ingest_app.command("lyrics")
+def ingest_lyrics(
+    roman: Annotated[Path | None, typer.Option(help="Roman lyrics folder.")] = None,
+    devanagari: Annotated[Path | None, typer.Option(help="Devanagari lyrics folder.")] = None,
+) -> None:
+    """Snapshot the lyrics folders. Files are matched to songs by file name."""
+    settings = get_settings()
+    folders = {"roman": roman or settings.lyrics_roman_dir,
+               "devanagari": devanagari or settings.lyrics_devanagari_dir}
+    if not any(folders.values()):
+        _fail("No lyrics folder given (--roman, --devanagari or VERIMU_LYRICS_*_DIR).")
+    engine = _app_engine()
+    song_table = None
+    if settings.mapping_path.exists():
+        song_table = stages.load_mapping(settings.mapping_path).get("song_table")
+    known = stages.song_keys(engine, song_table) if song_table else None
+    if known is None:
+        typer.secho("No source snapshot yet: orphan files are not checked.",
+                    fg=typer.colors.YELLOW)
+    for script, folder in folders.items():
+        if folder is None:
+            continue
+        try:
+            summary, report = stages.ingest_lyrics(engine, script, Path(folder), known)
+        except stages.StageError as e:
+            _fail(str(e))
+        typer.echo(f"Snapshot {summary.id} of {summary.source}: {summary.record_count} files.")
+        for problem in ("invalid_utf8", "empty", "orphans", "unexpected_suffix",
+                        "skipped_hidden", "duplicate_keys"):
+            count = report[problem]["count"]
+            if count:
+                typer.secho(f"  {problem}: {count}", fg=typer.colors.YELLOW)
+
+
+@snapshot_app.command("freeze")
+def snapshot_freeze() -> None:
+    """Freeze the baseline (FR-60): the latest complete snapshot of each baseline source."""
+    try:
+        frozen = stages.freeze(_app_engine())
+    except SnapshotError as e:
+        _fail(str(e))
+    for s in frozen:
+        typer.echo(f"Frozen: snapshot {s.id} of {s.source} ({s.record_count} records).")
+
+
+@snapshot_app.command("frozen")
+def snapshot_frozen() -> None:
+    """Show the frozen baseline."""
+    with _app_engine().connect() as conn:
+        frozen = frozen_snapshots(conn)
+    if not frozen:
+        typer.echo("No frozen baseline yet.")
+    for s in frozen:
+        typer.echo(f"Snapshot {s.id} of {s.source}: {s.record_count} records, {s.content_hash}")

@@ -5,13 +5,14 @@ cleaning. Tests that expect an error use `rejected()`, which wraps the statement
 savepoint so the test's transaction stays usable.
 """
 
+import itertools
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Connection, Engine, create_engine, exc, make_url, text
+from sqlalchemy import URL, Connection, Engine, create_engine, exc, make_url, text
 
 from verimu.catalog import db
 
@@ -30,7 +31,8 @@ def _docker_available() -> bool:
 
 
 @pytest.fixture(scope="session")
-def catalog_urls() -> Iterator[dict[str, str]]:
+def admin_url() -> Iterator[URL]:
+    """A PostgreSQL 16 container with the catalog roles created. Yields the superuser URL."""
     if not _docker_available():
         pytest.skip("Docker is not running: database tests need a PostgreSQL container.")
     # The Ryuk reaper container mounts the Docker socket, which Docker Desktop on macOS
@@ -40,25 +42,50 @@ def catalog_urls() -> Iterator[dict[str, str]]:
     from testcontainers.community.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine", driver="psycopg") as pg:
-        admin_url = make_url(pg.get_connection_url())
-        admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+        url = make_url(pg.get_connection_url())
         roles_sql = (ROOT / "deploy" / "sql" / "roles.sql").read_text()
         roles_sql = roles_sql.replace(":'owner_password'", f"'{OWNER_PASSWORD}'")
         roles_sql = roles_sql.replace(":'app_password'", f"'{APP_PASSWORD}'")
+        admin = create_engine(url, isolation_level="AUTOCOMMIT")
         with admin.connect() as conn:
             conn.connection.driver_connection.execute(roles_sql)
-            conn.exec_driver_sql("CREATE DATABASE verimu_catalog OWNER verimu_owner")
         admin.dispose()
+        yield url
 
-        base = admin_url.set(database="verimu_catalog")
-        urls = {
-            "owner": base.set(username="verimu_owner", password=OWNER_PASSWORD)
-            .render_as_string(hide_password=False),
-            "app": base.set(username="verimu_app", password=APP_PASSWORD)
-            .render_as_string(hide_password=False),
-        }
-        db.upgrade(urls["owner"])
-        yield urls
+
+def create_catalog_db(admin_url: URL, name: str) -> dict[str, str]:
+    """Create a catalog database, migrate it, and return its owner and app URLs."""
+    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.exec_driver_sql(f"CREATE DATABASE {name} OWNER verimu_owner")
+    admin.dispose()
+    base = admin_url.set(database=name)
+    urls = {
+        "owner": base.set(username="verimu_owner", password=OWNER_PASSWORD)
+        .render_as_string(hide_password=False),
+        "app": base.set(username="verimu_app", password=APP_PASSWORD)
+        .render_as_string(hide_password=False),
+    }
+    db.upgrade(urls["owner"])
+    return urls
+
+
+@pytest.fixture(scope="session")
+def catalog_urls(admin_url) -> dict[str, str]:
+    """The shared catalog database. Tests on it must roll back what they write."""
+    return create_catalog_db(admin_url, "verimu_catalog")
+
+
+_fresh_counter = itertools.count(1)
+
+
+@pytest.fixture
+def fresh_catalog(admin_url) -> Iterator[Engine]:
+    """A new, empty catalog database for tests whose stages commit (as the app role)."""
+    urls = create_catalog_db(admin_url, f"verimu_catalog_{next(_fresh_counter)}")
+    engine = db.make_engine(urls["app"])
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture(scope="session")

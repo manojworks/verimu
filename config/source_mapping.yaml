@@ -1,0 +1,49 @@
+# Draft mapping written by `verimu catalog survey pg`. Review every field, then
+# set reviewed: true. Bump version on every later change.
+version: 1
+reviewed: false
+source: source_postgresql
+tables:
+- public.songs
+song_table: public.songs
+primary_key:
+- song_id
+fields:
+  title_devanagari:
+    column: song_title_dn
+  title_roman:
+    column: song_title_en
+  album:
+    column: album
+  release_year:
+    column: release_year
+    type: year
+  singers:
+    column: singers
+    type: list
+  music_director:
+    column: music_directors
+    type: list
+  lyricist:
+    column: lyricist
+    type: list
+  on_screen_performers:
+    column: actors
+    type: list
+  lyrics_devanagari:
+    column: lyrics_text_dn
+  lyrics_roman:
+    column: lyrics_text_en
+  categories:
+    column: categories
+    type: list
+unmapped:
+- song_infolinks
+- audio_url
+- video_url
+- lyrics_text_file
+- lyrics_image_file
+- created_at
+- updated_at
+lyrics_files:
+  filename: '{song_key}.txt'

@@ -57,6 +57,7 @@ pipeline_run = Table(
     _ts("started_at"),
     _ts("finished_at", nullable=True),
     Column("status", Text, nullable=False),
+    Column("report", JSONB, nullable=False),
 )
 
 source = Table(

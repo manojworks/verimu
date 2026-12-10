@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="VERIMU_", env_file=".env", extra="ignore")
 
-    catalog_db_url: str
+    catalog_db_url: str | None = None
     """Catalog DB as the application role (no UPDATE or DELETE on history tables)."""
 
     catalog_owner_db_url: str | None = None
@@ -20,6 +20,9 @@ class Settings(BaseSettings):
 
     lyrics_roman_dir: Path | None = None
     lyrics_devanagari_dir: Path | None = None
+
+    mapping_path: Path = Path("config/source_mapping.yaml")
+    """Column-to-field mapping for the source database (design §4, G-7)."""
 
 
 @lru_cache
