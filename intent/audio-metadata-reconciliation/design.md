@@ -213,7 +213,7 @@ Related tables:
 **History tables and working tables (G-6)**
 - **History tables** are append-only: `parameter_set`, `source_history`, `source_snapshot` (once closed), `source_record`, `snapshot_freeze`, the entity tables (`recording`, `work`, `album`, `person`), `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade`, `baseline_sample`, `baseline_member`, `baseline_label` and `popularity_match`.
 - A change to parameters is a new `parameter_set`; earlier sets never change, so every run stays reproducible.
-- **Working tables** may change: `source` (the registry's current state; every change is also appended to `source_history`), `pipeline_run` (its status when it finishes), `review_item` (its `state` moves from open to done or superseded), `curator`, and the session table. Their changes need no history, because every outcome that matters is recorded in a history table: a review item is closed by a `decision` row.
+- **Working tables** may change: `source` (the registry's current state; every change is also appended to `source_history`), `pipeline_run` (its status when it finishes), `review_item` (its `state` moves from open to done or superseded), and `curator`. Their changes need no history, because every outcome that matters is recorded in a history table: a review item is closed by a `decision` row.
 
 **How append-only is enforced**
 - Migrations run as an owner role. The application's database role has no UPDATE or DELETE rights on history tables. A trigger rejects them anyway, as a second guard.
@@ -534,12 +534,29 @@ The new entity's identity row and its name field values are written with the sam
 `seconds_spent` runs from when the item is opened to when the decision is submitted. Gaps of more than 10 minutes without input are excluded, and the decision is marked `seconds_capped`. Weekly totals feed FR-66 and AC-12.
 
 ### 11.4 Accounts and access
-- Local accounts, with argon2 password hashes and server-side sessions.
-- Roles are *curator* and *adjudicator*. The adjudicator role exists but is not assigned while there is one curator.
-- The app listens only on the local area network and is not reachable from the internet. It stays behind a TLS reverse proxy, so passwords are not sent in clear text on the LAN.
-- **Certificate (G-10).** The proxy is Caddy, with a certificate issued by a small internal certificate authority on the catalog server. The authority's root certificate is installed once in each curator's browser. No public certificate or internet access is needed.
-- Forms are protected against cross-site request forgery.
-- Every decision stores `curator_id` (NFR-04).
+**Simple LAN login (product owner decision, 2026-12-13).** All curators and reviewers work on the local network, so M1 uses a deliberately simple login. The formal login is recorded as enhancement E-1 (§22).
+
+- **One account per person.** A name and a password, so that every decision is attributed to a named reviewer (NFR-04). There are no shared accounts.
+- **Accounts are managed from the command line on the server:**
+  - `verimu catalog curator add <name>` prompts for a password;
+  - `verimu catalog curator password <name>` resets it;
+  - `verimu catalog curator disable <name>` deactivates an account.
+  
+  There is no sign-up page and no e-mail reset.
+- **Password storage.** Only a salted hash is stored, using scrypt from the Python standard library.
+- **Session.** A successful login sets a signed session cookie (HttpOnly, SameSite=Lax). Its signing key is in the server's `.env`.
+  - The session lasts 12 hours, and a *Log out* button ends it.
+  - Disabling an account takes effect at the next request.
+  - No session table is needed.
+- **Forgery guard.** Every form post must come from the app's own pages: the SameSite cookie plus an Origin-header check. This is invisible to curators.
+- **Network.** The app listens only on the LAN address of the catalog server, over plain HTTP, and is not reachable from the internet. Passwords therefore cross the LAN unencrypted. On a private network this is accepted for M1. HTTPS is part of E-1.
+- **What it leaves out on purpose:**
+  - password rules;
+  - lockout after failed attempts;
+  - two-factor login and single sign-on;
+  - a login audit trail.
+- **Roles.** Roles are *curator* and *adjudicator*. The adjudicator role exists but is not assigned while there is one curator.
+- **Attribution.** Every decision stores `curator_id` (NFR-04).
 
 ### 11.5 One-curator mode
 A configuration flag `second_review_enabled = false` (spec §3, FR-46) has these effects:
@@ -834,3 +851,17 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | D-6 | Lyrics files and database lyrics disagree. Which wins for display once a curator has not yet decided? | M2 | Neither: the field is disputed until reviewed, as FR-31 says. Listed here only so the volume can be watched. |
 | D-7 | **Write-back to the source database.** Should curator corrections ever be written back to the original database, for other systems that still use it? | Before Increment 2 | No, for Increment 1. The catalog DB is the system of record, and the versioned export (§15) is the only output. A write-back, if needed later, can be built from the export without changing this design. |
 | D-8 | **Scope: the collection holds about 70,000 songs, not 10,000.** Process all of them, or sample? | M1 | **Decided 2026-12-10:** process the whole collection and concentrate curator work on a focus set of about 10,000 recordings (spec FR-04 to FR-06, P-11; §14.2). |
+
+## 22. Future enhancements
+Recorded for later increments. These are not part of M1.
+
+**E-1 Formal, hardened login.** It replaces the simple LAN login of §11.4. It is needed before the app is reachable from beyond the LAN (VPN or internet), or when there are more reviewers than people who know each other. It covers:
+- HTTPS everywhere: a reverse proxy (Caddy) with a certificate from an internal certificate authority, or a public certificate. This is the former G-10 resolution;
+- server-side sessions that can be revoked, with an idle timeout and an absolute timeout;
+- argon2id password hashing, a password policy, and a forced change at first login;
+- rate limiting and temporary lockout after repeated failed logins;
+- a per-form CSRF token in addition to the SameSite and Origin checks;
+- a login audit trail: successful and failed logins, logouts and password changes;
+- optional two-factor login, or single sign-on with an identity provider;
+- a self-service password change, and an admin page for accounts.
+

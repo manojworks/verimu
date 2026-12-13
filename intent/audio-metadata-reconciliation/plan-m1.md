@@ -32,7 +32,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 | G-7 | The source database's schema is not documented. | First task: a read-only survey (WP3) that produces a column-to-field mapping file. The mapping is reviewed before the seed runs. |
 | G-8 | Decades for the popularity cut and the baseline strata come from the release years in the noisy snapshot. | Accept this and disclose it in the report. Records with no usable year are cut against the whole catalog (§14.1). |
 | G-9 | FR-60 says the frozen snapshot must exist before the first cleanup decision. Nothing enforces it. | A database trigger rejects any `decision` that changes a value while no frozen baseline exists. |
-| G-10 | §11.4 asks for TLS on the LAN, but does not say where the certificate comes from. | Use a reverse proxy (Caddy) with a certificate from a small internal CA, installed once on the curator's browser. |
+| G-10 | §11.4 asks for TLS on the LAN, but does not say where the certificate comes from. | Use a reverse proxy (Caddy) with a certificate from a small internal CA, installed once on the curator's browser. **Superseded 2026-12-13:** M1 uses the simple LAN login over plain HTTP (design §11.4); HTTPS moves to enhancement E-1 (design §22). |
 
 ## 3. Work packages
 
@@ -116,10 +116,9 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 ### WP9. Curator web app
 - FastAPI, Jinja2 and HTMX. The Noto Sans Devanagari font is served locally.
 - **Accounts:**
-  - login with argon2 password hashes and server-side sessions;
-  - CSRF protection;
+  - simple LAN login (design §11.4): one account per person, scrypt password hashes, a signed 12-hour session cookie, SameSite and Origin checks;
   - `verimu catalog curator add` to create accounts;
-  - Caddy TLS proxy (G-10).
+  - no TLS proxy in M1: the formal login with HTTPS is enhancement E-1 (design §22).
 - **Queue:**
   - the next-item query from §11.1, with band and filters;
   - in M1 it holds band 3 (baseline), `curator_raised` items (bands 1 and 5) and `link_external` items (band 5).
@@ -164,7 +163,7 @@ WP0 ─► WP1 ─► WP2 ─► WP3 ─► WP4 ─► WP5 ─► WP7 ─► WP8
 - WP6 (keys) can run alongside WP2 to WP5.
 - WP11 (audio benchmark) is independent and can run at any time.
 - WP9 can start on fixture data as soon as WP1 is done. It needs WP7 for real data.
-- **When the catalog server is needed.** Development and testing up to WP4, and WP6 and WP9, run on a developer machine with a PostgreSQL test container. The survey in WP3 can run from any machine on the LAN. The catalog server (a standalone Linux machine on the same LAN as the sources) must be ready for the first real ingest and freeze (WP5), and always before the curator's first decision (FR-60). Start setting it up while WP3 and WP4 are built: PostgreSQL 16, the TLS certificate (G-10), an off-server backup target, and read-only access to the source database and lyrics folders. Waiting has no data-quality cost; it only moves the curator's start date. A snapshot frozen elsewhere and moved with `pg_dump` is a fallback, not the plan.
+- **When the catalog server is needed.** Development and testing up to WP4, and WP6 and WP9, run on a developer machine with a PostgreSQL test container. The survey in WP3 can run from any machine on the LAN. The catalog server (a standalone Linux machine on the same LAN as the sources) must be ready for the first real ingest and freeze (WP5), and always before the curator's first decision (FR-60). Start setting it up while WP3 and WP4 are built: PostgreSQL 16, an off-server backup target, and read-only access to the source database and lyrics folders. Waiting has no data-quality cost; it only moves the curator's start date. A snapshot frozen elsewhere and moved with `pg_dump` is a fallback, not the plan.
 - **Freeze early.** Take and freeze the snapshot (WP5) as soon as the adapters work, before any curator decision.
 - **If D-1 is still open when the rest is done:** deploy M1 without WP8. The curator can still use search, the song page and Flag or correct, so the app gets real use before the baseline starts.
 
@@ -188,7 +187,7 @@ WP0 ─► WP1 ─► WP2 ─► WP3 ─► WP4 ─► WP5 ─► WP7 ─► WP8
 ## 6. Done when
 1. The frozen baseline snapshot of the real source database and both lyrics folders exists, and the triggers protect it.
 2. Every source song row has a recording with proposed field values traceable to snapshot references.
-3. The curator can log in over TLS on the LAN, search in either script, open a song page, view field history, and flag and correct a field with evidence. The time spent is logged.
+3. The curator can log in on the LAN (simple login, design §11.4), search in either script, open a song page, view field history, and flag and correct a field with evidence. The time spent is logged.
 4. *If D-1 is signed off:* the lists are ingested and matched, segments are computed, and the 400-record baseline sample is drawn with band-3 items in the queue.
 5. All tests pass in CI, and backups have run at least once, with a test restore.
 
