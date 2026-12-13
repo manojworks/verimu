@@ -270,8 +270,14 @@ The song page, search and curator-raised items (§11.6) are delivered in M1, but
 - creates one recording per source song row, and one album per distinct album or film value;
 - creates **one person per distinct raw spelling** of a name, after NFC normalization and whitespace trimming. Nothing is merged, because person merges must always be reviewed (FR-23); M3 proposes the merges;
 - writes each mapped column as a *proposed* field value with `method = source_seed`, the mapping version as `method_version`, and a `field_value_source` row pointing to its source record;
-- takes lyrics from both the database columns and the files, as separate candidates;
+- takes lyrics from the lyrics files, which are the master copy. The database lyrics columns hold the same text from the same origin, so they are a cross-check only, never a second candidate or corroboration. Every song where the two differ gets a review item;
+- proposes a Devanagari title only if it contains Devanagari. A title in mixed script is proposed and also gets a review item. A title in Roman only, or with no letters, is bad data: it is skipped and listed in the seed report;
+- never splits a list item. Each item in a singer, music director, lyricist or performer list is one person, and joined names such as "Simon & Diamond" are duos or bands;
+- seeds the source's categories (song mood or kind) as subjective tags only, never as a core field or as evidence;
+- records the page each song was scraped from (`song_infolinks`) as the origin of its seeded values. The origin shows where a value came from but does not verify it;
 - stores comparison keys (§6) for titles, albums and person names, so search can use them.
+
+These rules come from the mapping review of 2026-12-13 and are configured in `config/source_mapping.yaml`.
 
 **Rules**
 - Seed values are always *proposed*. The seed never classifies, routes or grades anything.

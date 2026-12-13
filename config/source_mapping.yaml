@@ -1,18 +1,28 @@
-# Draft mapping written by `verimu catalog survey pg`. Review every field, then
-# set reviewed: true. Bump version on every later change.
-version: 1
-reviewed: false
+# Column-to-field mapping for the source database (design §4, G-7; seed rules in §5.6).
+# Drafted by `verimu catalog survey pg` on 2026-12-10, reviewed with the product owner on
+# 2026-12-13. Bump `version` on every change: each seeded value records the version it used.
+version: 2
+reviewed: true
+reviewed_on: 2026-12-13
 source: source_postgresql
 tables:
 - public.songs
 song_table: public.songs
 primary_key:
 - song_id
+
 fields:
-  title_devanagari:
-    column: song_title_dn
   title_roman:
     column: song_title_en
+  title_devanagari:
+    column: song_title_dn
+    # Checked against the whole table on 2026-12-13: 58,305 Devanagari, 485 mixed,
+    # 488 Roman only, 19 with no letters.
+    script_rules:
+      devanagari: propose
+      mixed: propose_and_flag      # proposed, plus a review item
+      roman: skip                  # bad data: not proposed, listed in the seed report
+      none: skip                   # digits or punctuation only: as for roman
   album:
     column: album
   release_year:
@@ -30,20 +40,42 @@ fields:
   on_screen_performers:
     column: actors
     type: list
-  lyrics_devanagari:
-    column: lyrics_text_dn
-  lyrics_roman:
-    column: lyrics_text_en
+  # One person per list item. Checked on 2026-12-13: items joined by "&" or "and" are
+  # duos, bands or troupes (e.g. "Simon & Diamond", "Thermal And A Quarter"), so the
+  # seed never splits an item.
   categories:
     column: categories
     type: list
-unmapped:
-- song_infolinks
-- audio_url
+    # Song mood or kind (love song, party song). Poorly defined and subjective:
+    # seeded as tags only, never a core field, never used as evidence.
+    subjective: true
+
+# The lyrics text in the database and in the lyrics folders come from the same origin.
+# The folder files are the master; the database columns are a cross-check only.
+# They are not independent evidence and never corroborate each other.
+lyrics:
+  master: lyrics_files
+  cross_check:
+    roman: lyrics_text_en
+    devanagari: lyrics_text_dn
+  on_mismatch: flag                # a review item for every song where they differ
+lyrics_files:
+  filename: '{song_key}.txt'
+  folders:                         # on the source host; copied to the catalog server
+    roman: /home/manjo/data/raw_data/lyrics_text_en
+    devanagari: /home/manjo/data/raw_data/lyrics_text_dn
+
+# The page each song was scraped from: one link per song (hindigeetmala.net 48,224,
+# hindilyrics4u.com 21,716). Mostly correct. Kept on every seeded value as its origin;
+# it shows where a value came from but does not verify it.
+provenance:
+  column: song_infolinks
+
+# Kept in the snapshot, not used.
+ignored:
 - video_url
+- audio_url
 - lyrics_text_file
 - lyrics_image_file
 - created_at
 - updated_at
-lyrics_files:
-  filename: '{song_key}.txt'
