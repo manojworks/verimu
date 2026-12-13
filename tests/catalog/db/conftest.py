@@ -141,3 +141,24 @@ def rejected():
 def sql():
     """`sql(conn, "SELECT ...", name=value)` runs a textual statement."""
     return lambda conn, statement, **params: conn.execute(text(statement), params)
+
+
+SOURCE_PASSWORD = "reader-test"
+
+
+def create_source_db(admin_url: URL, name: str, setup_sql: str) -> str:
+    """A source database read through a read-only account, like the real one. Returns its URL."""
+    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.exec_driver_sql(f"CREATE DATABASE {name}")
+        conn.exec_driver_sql(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'source_reader') "
+            f"THEN CREATE ROLE source_reader LOGIN PASSWORD '{SOURCE_PASSWORD}'; END IF; END $$")
+    admin.dispose()
+    owner = create_engine(admin_url.set(database=name), isolation_level="AUTOCOMMIT")
+    with owner.connect() as conn:
+        conn.connection.driver_connection.execute(setup_sql)
+        conn.exec_driver_sql("GRANT SELECT ON ALL TABLES IN SCHEMA public TO source_reader")
+    owner.dispose()
+    return admin_url.set(database=name, username="source_reader",
+                         password=SOURCE_PASSWORD).render_as_string(hide_password=False)

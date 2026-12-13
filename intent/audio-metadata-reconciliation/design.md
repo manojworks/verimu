@@ -279,6 +279,22 @@ The song page, search and curator-raised items (§11.6) are delivered in M1, but
 
 These rules come from the mapping review of 2026-12-13 and are configured in `config/source_mapping.yaml`.
 
+**How the seed is built (slice 4)**
+- **Origins:** `entity_origin(entity_type, natural_key, entity_id, run_id)` records which entity was created for which natural key. The keys are:
+  - recording: the source record key;
+  - person: the cleaned raw spelling;
+  - album: the cleaned name plus the release year, so two films that share a name stay apart until M3 merges them under review.
+
+  A rerun reuses these entities, and an attribute that already has a value (for example a curator's) never gets a seed value.
+- **Keys:** `comparison_key(field_value_id, key_version, key)` holds the §6 keys of title, album-name and person-name values. Both tables are append-only.
+- **Problems become checks, not review items:** a mixed-script title, a lyrics cross-check failure, or invalid UTF-8 or NUL bytes in a lyrics file is recorded as a failed `field_value_check`. Putting a problem in the queue requires the focus set (spec FR-40), so the routing stage (§14.2, M2) turns these checks into review items for focus recordings only.
+- **Lyrics comparison:** before comparing the files with the database columns, a leading byte-order mark, line-ending differences and surrounding whitespace are ignored, because they are storage artifacts.
+- **Trial on the real data (2026-12-13, local throwaway database, since deleted):**
+  - created 69,940 recordings, 13,689 persons, 11,410 albums and 718,760 proposed values, in about 2.5 minutes;
+  - a rerun created nothing;
+  - the lyrics copies agree, except for 11 songs that have Roman lyrics in the database but no file;
+  - 4 Roman lyrics files contain NUL bytes, and 2 of those have no other content.
+
 **Rules**
 - Seed values are always *proposed*. The seed never classifies, routes or grades anything.
 - The seed is idempotent: rerunning it on the same snapshots creates nothing new.

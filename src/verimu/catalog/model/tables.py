@@ -269,12 +269,30 @@ popularity_match = Table(
     _ts(),
 )
 
+entity_origin = Table(
+    "entity_origin", metadata,
+    Column("entity_type", Text, primary_key=True),
+    Column("natural_key", Text, primary_key=True),
+    Column("entity_id", BigInteger, nullable=False),
+    Column("run_id", BigInteger, ForeignKey("pipeline_run.id"), nullable=False),
+    _ts(),
+)
+
+comparison_key = Table(
+    "comparison_key", metadata,
+    Column("field_value_id", BigInteger, ForeignKey("field_value.id"), primary_key=True),
+    Column("key_version", Text, primary_key=True),
+    Column("key", Text, nullable=False),
+    _ts(),
+)
+
 HISTORY_TABLES: tuple[str, ...] = (
     "parameter_set", "source_history", "source_record", "snapshot_freeze",
     "recording", "work", "album", "person",
     "field_value", "field_value_source", "field_value_check",
     "decision", "merge_event", "grade",
     "baseline_sample", "baseline_member", "baseline_label", "popularity_match",
+    "entity_origin", "comparison_key",
 )
 """Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
 

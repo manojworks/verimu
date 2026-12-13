@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-ADAPTER_VERSION = "lyrics_files-1"
+ADAPTER_VERSION = "lyrics_files-2"
 SOURCE_NAMES = {"roman": "lyrics_files_roman", "devanagari": "lyrics_files_devanagari"}
 EXPECTED_SUFFIX = ".txt"
 BOM = "\ufeff"
@@ -25,6 +25,7 @@ class FolderReport:
     skipped_hidden: list[str] = field(default_factory=list)
     unexpected_suffix: list[str] = field(default_factory=list)
     invalid_utf8: list[str] = field(default_factory=list)
+    nul_bytes: list[str] = field(default_factory=list)
     empty: list[str] = field(default_factory=list)
     orphans: list[str] = field(default_factory=list)
     duplicate_keys: dict[str, list[str]] = field(default_factory=dict)
@@ -32,7 +33,8 @@ class FolderReport:
     def summary(self, limit: int = 20) -> dict[str, Any]:
         """Counts, with at most `limit` examples of each problem."""
         out: dict[str, Any] = {"files": self.files}
-        for name in ("skipped_hidden", "unexpected_suffix", "invalid_utf8", "empty", "orphans"):
+        for name in ("skipped_hidden", "unexpected_suffix", "invalid_utf8", "nul_bytes", "empty",
+                     "orphans"):
             items = getattr(self, name)
             out[name] = {"count": len(items), "examples": items[:limit]}
         dup = sorted(self.duplicate_keys.items())
@@ -56,6 +58,13 @@ def read_file(path: Path) -> dict[str, Any]:
         decoded = raw.decode("utf-8", errors="replace")
         payload["utf8_valid"] = False
         payload["raw_base64"] = base64.b64encode(raw).decode("ascii")
+    # PostgreSQL text cannot hold NUL characters: they are removed from the text, and the
+    # raw bytes are kept as for invalid UTF-8.
+    nuls = decoded.count("\x00")
+    if nuls:
+        payload["nul_bytes"] = nuls
+        payload.setdefault("raw_base64", base64.b64encode(raw).decode("ascii"))
+        decoded = decoded.replace("\x00", "")
     payload["had_bom"] = decoded.startswith(BOM)
     payload["text"] = decoded.removeprefix(BOM)
     return payload
@@ -87,6 +96,8 @@ def scan_folder(folder: Path, known_keys: set[str] | None,
             report.unexpected_suffix.append(rel)
         if not payload["utf8_valid"]:
             report.invalid_utf8.append(rel)
+        if payload.get("nul_bytes"):
+            report.nul_bytes.append(rel)
         if not payload["text"].strip():
             report.empty.append(rel)
         if known_keys is not None and song_key not in known_keys:

@@ -13,6 +13,8 @@ from verimu.catalog.adapters import pg_source, survey
 from verimu.catalog.config import get_settings
 from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
 from verimu.catalog.registry import parameters, sources
+from verimu.catalog.seed.mapping import MappingError, load_mapping
+from verimu.catalog.seed.seed import SeedError
 
 app = typer.Typer(no_args_is_help=True, help="Build and curate the golden catalog.")
 db_app = typer.Typer(no_args_is_help=True, help="Catalog DB administration.")
@@ -213,7 +215,7 @@ def ingest_lyrics(
         except stages.StageError as e:
             _fail(str(e))
         typer.echo(f"Snapshot {summary.id} of {summary.source}: {summary.record_count} files.")
-        for problem in ("invalid_utf8", "empty", "orphans", "unexpected_suffix",
+        for problem in ("invalid_utf8", "nul_bytes", "empty", "orphans", "unexpected_suffix",
                         "skipped_hidden", "duplicate_keys"):
             count = report[problem]["count"]
             if count:
@@ -240,3 +242,22 @@ def snapshot_frozen() -> None:
         typer.echo("No frozen baseline yet.")
     for s in frozen:
         typer.echo(f"Snapshot {s.id} of {s.source}: {s.record_count} records, {s.content_hash}")
+
+
+@app.command("seed")
+def seed() -> None:
+    """Seed proposed catalog values from the frozen snapshots (design §5.6)."""
+    try:
+        mapping = load_mapping(get_settings().mapping_path)
+        report = stages.seed(_app_engine(), mapping)
+    except (MappingError, SeedError) as e:
+        _fail(str(e))
+    typer.echo(f"Seeded with mapping version {report['mapping_version']}.")
+    for kind, count in report["created"].items():
+        typer.echo(f"  {kind}: {count} created")
+    typer.echo(f"  values: {sum(report['values'].values())} proposed, "
+               f"{report['already_present']} already present")
+    for reason, info in report["skipped"].items():
+        typer.secho(f"  skipped {reason}: {info['count']}", fg=typer.colors.YELLOW)
+    for check, count in report["checks_failed"].items():
+        typer.secho(f"  check failed {check}: {count}", fg=typer.colors.YELLOW)

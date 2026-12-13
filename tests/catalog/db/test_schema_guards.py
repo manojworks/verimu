@@ -61,6 +61,10 @@ def populate(conn, sql) -> dict[str, int]:
         s=ids["sample"], e=ids["recording"], d=ids["decision"])
     sql(conn, "INSERT INTO popularity_match (list_entry_record_id, recording_id, score, run_id) "
               "VALUES (:rec, :e, 1, :r)", rec=ids["record"], e=ids["recording"], r=ids["run"])
+    sql(conn, "INSERT INTO entity_origin (entity_type, natural_key, entity_id, run_id) "
+              "VALUES ('recording', 'songs:1', :e, :r)", e=ids["recording"], r=ids["run"])
+    sql(conn, "INSERT INTO comparison_key (field_value_id, key_version, key) "
+              "VALUES (:v, 'keys-1', 'ek pyar')", v=ids["value"])
     return ids
 
 

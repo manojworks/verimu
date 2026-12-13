@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from sqlalchemy import Engine, create_engine, exc, select, text
+from sqlalchemy import Engine, exc, select, text
 from typer.testing import CliRunner
 
 from verimu.catalog import stages
@@ -16,7 +16,7 @@ from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
 from verimu.catalog.model.tables import pipeline_run, source_record
 from verimu.cli import app
 
-SOURCE_PASSWORD = "reader-test"
+from .conftest import create_source_db
 
 # A cut-down copy of the real source table's shape (design §1).
 SOURCE_SQL = """
@@ -51,19 +51,7 @@ INSERT INTO public.notes VALUES (1, 'not a song table');
 
 @pytest.fixture(scope="module")
 def source_url(admin_url) -> str:
-    """A source database with a read-only account, like the real one."""
-    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as conn:
-        conn.exec_driver_sql("CREATE DATABASE verimu_source")
-        conn.exec_driver_sql(f"CREATE ROLE source_reader LOGIN PASSWORD '{SOURCE_PASSWORD}'")
-    admin.dispose()
-    owner = create_engine(admin_url.set(database="verimu_source"), isolation_level="AUTOCOMMIT")
-    with owner.connect() as conn:
-        conn.connection.driver_connection.execute(SOURCE_SQL)
-        conn.exec_driver_sql("GRANT SELECT ON ALL TABLES IN SCHEMA public TO source_reader")
-    owner.dispose()
-    return admin_url.set(database="verimu_source", username="source_reader",
-                         password=SOURCE_PASSWORD).render_as_string(hide_password=False)
+    return create_source_db(admin_url, "verimu_source", SOURCE_SQL)
 
 
 @pytest.fixture
@@ -88,7 +76,7 @@ def lyrics_folders(tmp_path: Path) -> tuple[Path, Path]:
     (roman / "a1.txt").write_text("Lag ja gale ki phir ye haseen raat ho na ho\n")
     (roman / "a1.lyrics").write_text("a second copy with another suffix\n")
     (roman / "a2.txt").write_bytes(b"Mere sapnon ki rani \xff\xfe kab aayegi tu\n")
-    (roman / "a3.txt").write_text("   \n")
+    (roman / "a3.txt").write_bytes(b"   \x00\x00\n")
     (roman / "zz99.txt").write_text("a song the database does not have\n")
     (roman / ".DS_Store").write_bytes(b"\x00\x01")
     (deva / "a1.txt").write_text("\ufeffलग जा गले कि फिर ये हसीं रात हो न हो\n", encoding="utf-8")
@@ -181,6 +169,7 @@ def test_ingest_lyrics_records_problems(fresh_catalog, source, mapping, tmp_path
     assert report["unexpected_suffix"]["examples"] == ["a1.lyrics"]
     assert report["invalid_utf8"]["examples"] == ["a2.txt"]
     assert report["empty"]["examples"] == ["a3.txt"]
+    assert report["nul_bytes"]["examples"] == ["a3.txt"]
     assert report["orphans"]["examples"] == ["zz99.txt"]
     assert report["duplicate_keys"]["examples"] == {"a1": ["a1.lyrics", "a1.txt"]}
 

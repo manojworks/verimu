@@ -20,6 +20,8 @@ from verimu.catalog.history.snapshots import (
     record_keys,
     take_snapshot,
 )
+from verimu.catalog.seed import seed as seed_module
+from verimu.catalog.seed.mapping import Mapping
 
 
 class StageError(RuntimeError):
@@ -91,3 +93,14 @@ def freeze(catalog: Engine) -> list[SnapshotSummary]:
         run.report["frozen"] = [{"source": s.source, "snapshot": s.id,
                                  "records": s.record_count} for s in frozen]
     return frozen
+
+
+def seed(catalog: Engine, mapping: Mapping) -> dict[str, Any]:
+    """Seed proposed values from the frozen snapshots (design §5.6), in one transaction."""
+    with pipeline_run(catalog, "seed") as run:
+        run.report["mapping_version"] = mapping.version
+        with catalog.begin() as conn:
+            report, snapshot_ids = seed_module.seed(conn, mapping, run.id)
+        run.snapshot_ids.extend(snapshot_ids)
+        run.report.update(report.as_dict())
+    return run.report
