@@ -667,8 +667,19 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 
 **Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the popularity signal and P-08 as described below. It is recomputed only when the lists or P-08 change, and each change is recorded as a run.
 
-### 14.1 Popularity from curated lists (proposed answer to D-1)
-There is no agreed single popularity metric. View counts and chart history are skewed for the target users, who were born between the 1970s and the 1990s: view counts favour recent songs and remixes, and chart history thins out after the early 1990s. The proposal is to measure popularity by **how many independent curated lists a song appears on**.
+### 14.1 Popularity from view counts and curated lists (proposed answer to D-1)
+There is no agreed single popularity metric. Two signals are combined (product owner and product manager, 2026-12-14; details and sign-off in [d1-popularity-proposal.md](d1-popularity-proposal.md)):
+- **online view counts** of each song's video, with an absolute threshold of 1,000,000 views. Newer songs gathering more views is accepted;
+- **curated lists**: how many nostalgia anthologies and radio programme lists a song appears on, cut per decade. They represent the decades before online video.
+
+A song is **popular if either signal says so** (option 2). A missing signal never penalises a song: a song with no video can be popular by lists, and a song on no list can be popular by views.
+
+**0. View counts.**
+- **Source:** the YouTube video linked in the source database's `video_url` (81 % of songs, 55,090 distinct videos). Counts come from the YouTube Data API.
+- **Snapshot:** the counts are ingested by a `video_views` adapter as one dated source snapshot, frozen like the others. The registry note is **popularity only**.
+- **Threshold:** at least 1,000,000 views is popular by views.
+- **Several uploads:** a count may be the sum over several uploads of the same recording. Extra uploads are looked up only for songs between 100,000 and 1,000,000 views that the lists do not make popular, because a search costs about 100 times the API quota of a count. Remixes and covers are never added.
+- **Shared videos:** a video linked to more than one song (typically a full-album upload; 3,327 songs) gives none of them a view signal.
 
 **1. Choose the lists.** The product owner has chosen two kinds of list, because they reflect what the target users grew up with (mainly 1980s–2000s songs, plus the 1950s–70s classics heard at home and on radio):
 - **nostalgia anthologies:** the song sets preloaded on retro music players, and box sets aimed at this age group;
@@ -677,7 +688,7 @@ There is no agreed single popularity metric. View counts and chart history are s
 Other kinds of list (award nominations, books and magazine features, streaming playlists) are not used.
 
 Rules for the set of lists:
-- Use several lists of each kind, so no single editor or programme dominates. The aim is at least five lists in total, with every decade covered by at least two lists.
+- Use several lists of each kind, so no single editor or programme dominates. The aim is at least five lists in total, with every decade before 1990 covered by at least two lists; from 1990, view counts carry most of the signal.
 - **A list is one editorial selection**: one radio programme, or one compilation series. It is not one organisation. Before 1990 the market had effectively one record label (Saregama/HMV) and one national broadcaster (Vividh Bharati), with Radio Ceylon as a smaller, well-respected second broadcaster. Counting by organisation would leave about three lists for those decades. Separate programmes and compilation series made their own selections, and a song that appears across many of them is what popularity meant for listeners of that era.
 - **A reissue is the same list.** A box set repackaged as a player's song set, or a programme playlist republished elsewhere, counts once.
 - **Radio Ceylon** programmes count as their own lists. Their playlists are small, so few songs appear on them, but each appearance is a strong signal. Counts are not weighted, so a song's score stays a plain number of lists.
@@ -693,18 +704,21 @@ Rules for the set of lists:
 
 **3. Match list entries to recordings.** In M1, before the §7 scorer exists, a **simple matcher** is used (G-4): title key plus film key (§6), with year as a tie-breaker. From M2 the same blocking and scoring as external linking (§7) replace it. Matches at or above P-05 are applied automatically and stored in `popularity_match`. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
 
-**4. Score.** A recording's popularity score is the number of distinct lists it appears on.
+**4. List score.** A recording's list score is the number of distinct lists it appears on.
 
-**5. Cut within each decade.** Within each decade (by release year), recordings in the top P-08 share by score are **popular**. A per-decade cut keeps one era from crowding out another.
-- **Ties at the boundary:** every recording on at least two lists is popular, even if that takes a decade past P-08. Because a list is one editorial selection, the classic decades may have a large share of songs on two or more lists. A **trial cut** on the real catalog (see the D-1 proposal, [d1-popularity-proposal.md](d1-popularity-proposal.md)) checks this before the product owner approves the boundary rule.
-- **No list:** a recording on no list is long-tail (spec §2).
-- **Unknown year:** a recording whose release year is unknown is cut against the whole catalog instead of a decade.
+**5. Cut.**
+- **By lists, within each decade** (by release year): recordings in the top P-08 share by list score are popular by lists. The boundary rule (a floor of two lists, three lists, or a strict top share with ties) is chosen on a **trial cut** on the real catalog ([d1-popularity-proposal.md](d1-popularity-proposal.md) §6).
+- **By views:** at least 1,000,000 views.
+- **Combined:** popular if popular by views or by lists; otherwise long-tail.
+- **Ranking within the popular segment,** where one is needed (FR-05): popular by both signals first, then by list score, then by views.
+- **Unknown year:** a recording whose release year is unknown is cut against the whole catalog for the list signal; the view threshold does not depend on the year.
 
-**6. Disclose.** The report names the lists used and shows, per decade, how many recordings each list matched. It states the known biases:
+**6. Disclose.** The report names the lists and the view snapshot used, and shows per decade how many recordings each list matched and how many each signal made popular. It states the known biases:
+- view counts favour recent songs, which were promoted online, and count every viewer, not only the target listeners;
 - curated lists favour famous singers and composers;
 - **decades come from uncleaned data (G-8):** the popularity cut and the baseline strata use release years from the frozen snapshot, which may be wrong for some records. This is accepted, because the cut must be made before cleanup. Records with no usable year are cut against the whole catalog (step 5).
 
-**Effect on parameters.** This changes P-08 from "top 10 % by an external popularity signal" to "top 10 % per decade by number of curated lists". The product owner signs off on that change.
+**Effect on parameters.** P-08 becomes "popular if at least 1,000,000 views, or in the top 10 % per decade by number of curated lists". The popular share is then no longer about 10 % per decade: newer decades may have a large share from views. The product owner signs off on that change after the trial cut.
 
 **Effort.** Collecting the lists is a one-off task of a few hours, which needs no curator time. Ambiguous matches cost curator time in band 5, so lists without film names should be avoided.
 

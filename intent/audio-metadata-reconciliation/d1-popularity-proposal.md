@@ -1,28 +1,37 @@
 # Proposal: popularity signal (D-1) and P-08
-Author: Manoj Saxena. Status: proposed, for product owner sign-off. Date: 2026-12-09.
+Author: Manoj Saxena. Status: proposed, for product owner sign-off. Version 2, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2.
 Related: [design.md](design.md) §14.1 and D-1; [spec.md](spec.md) P-08 and open question 2.
 
 ## 1. The decision asked for
-Increment 1 splits recordings into **popular** and **long-tail**. Every quality figure is reported for each segment separately, and the 400-record baseline sample is drawn half from each (spec FR-60, P-10). The baseline costs about 8 weeks of curator time, so the segments must be sound before it is drawn.
+Increment 1 splits recordings into **popular** and **long-tail**. Every quality figure is reported for each segment separately. The focus set includes every popular recording (FR-05), and the 400-record baseline sample is drawn half from each segment (FR-60, P-10). The baseline costs about 8 weeks of curator time, so the segments must be sound before it is drawn.
 
 This proposal asks the product owner to approve, in two steps:
-1. **Now: the method.** How popularity is measured and cut (§3 and §4).
+1. **Now: the method.** The two signals and how they are combined (§2 and §3).
 2. **After a trial cut on the real catalog: the actual lists and the boundary rule** (§5 and §6).
 
-## 2. Why curated lists
-- **View counts** favour recent songs, remixes and re-uploads. They say little about what the target users (born 1970s–1990s) grew up with.
-- **Chart history** thins out after the early 1990s.
-- **Curated lists** record what was played on radio and collected in anthologies in each era. That is closer to what "popular" means for these users: the songs they heard at home and on the radio, mainly from the 1980s to the 2000s, plus the 1950s–70s classics.
+## 2. Two signals
+**View counts (product manager, 2026-12-14).** Online view counts are a strong signal of what the target listeners know. Newer songs gathering more views is accepted: the signal is used as it is, with an absolute threshold, not ranked within each decade.
+
+**Curated lists.** Nostalgia anthologies and radio programme lists record what was played and collected in each era, including the decades before online video. They keep older songs, whose uploads have fewer views, from being classed long-tail only because of that.
+
+Each signal covers where the other is weak: lists for the decades before 1990, views for the decades after. A song is therefore **popular if either signal says so** (option 2, chosen by the product owner and product manager, 2026-12-14).
 
 ## 3. Proposed method
-1. **Two kinds of list:**
-   - **nostalgia anthologies:** song sets preloaded on retro music players, and compilation series and box sets aimed at this age group;
-   - **radio programme lists:** songs played on long-running film-song and classic-song radio programmes.
-2. **Score:** a recording's popularity score is the number of distinct lists it appears on. Scores are not weighted.
-3. **Cut per decade:** within each decade (by release year), the top P-08 share (10 %) by score is **popular**. A per-decade cut keeps one era from crowding out another.
-4. **No list means long-tail.**
-5. **Unknown release year:** the recording is cut against the whole catalog.
-6. **Popularity only:** list entries are never field-value candidates and never count toward source agreement (design §4).
+1. **View signal.**
+   - **Source:** the YouTube video linked to each song in the source database (`video_url`): 56,821 songs, 55,090 distinct videos, about 81 % of the collection (2026-12-14). Counts are read through the YouTube Data API.
+   - **Snapshot:** the counts are taken once, dated and frozen as a source snapshot, like every other source, so the cut can be reproduced. Later refreshes are new snapshots.
+   - **Threshold:** a song with **at least 1,000,000 views** is popular by views.
+   - **Several uploads:** the count may be the sum over several uploads of the same recording (for example the label's and a fan's upload). The trial uses the one linked video. Adding other uploads costs about 100 times more API quota per song, so it is done only where it can change the outcome: songs between 100,000 and 1,000,000 views that no list makes popular. Remixes and covers are never added.
+   - **Shared videos:** 3,327 songs share their linked video with another song, typically a full-album upload. A shared video's count is not credited to any one song, so those songs have no view signal from it.
+2. **List signal.**
+   - **Lists:** nostalgia anthologies and radio programme lists (§4 and §5).
+   - **Score:** the number of distinct lists a recording appears on, unweighted.
+   - **Cut:** within each decade (by release year), the top P-08 share (10 %) by list score is popular by lists, with the boundary rule decided on the trial (§6). A recording with unknown year is cut against the whole catalog.
+3. **Combined (option 2):** a recording is **popular** if it is popular by views **or** by lists.
+   - **No penalty for a missing signal:** a song with no video, or a shared one, can still be popular by lists, and a song on no list can still be popular by views.
+   - **Long-tail:** a recording that neither signal makes popular.
+   - **Ranking within the popular segment,** where one is needed (for example if the popular recordings exceed the focus set, spec FR-05): recordings popular by both signals first, then by list score, then by views.
+4. **Popularity only:** list entries and view counts are never field-value candidates and never count toward source agreement (design §4).
 
 ## 4. What counts as one list
 **A list is one editorial selection** (one radio programme, or one compilation series), not one organisation.
@@ -65,11 +74,11 @@ These programmes have no single published playlist. Each programme's list is bui
 - the *Bhoole-Bisre Geet* posts on the Atul's Song A Day blog are a series on obscure and missing films, not the radio programme. They are not used;
 - an archive.org upload titled *Bhoole Bisare Geet vol. 4* is a fifty-song compilation of unknown origin, not a programme log. It is not used unless its origin is established.
 
-**Effect on coverage.** *Bhoole Bisre Geet* and *Purani Filmon Ka Sangeet* strengthen the 1930s–1960s. They add nothing for the 1980s–2000s, which the target users grew up with, so rows 3 and 9 remain essential.
+**Effect on coverage.** *Bhoole Bisre Geet* and *Purani Filmon Ka Sangeet* strengthen the 1930s–1960s. They add nothing for the 1980s–2000s, which the target users grew up with. View counts now cover those decades too, so rows 3 and 9 strengthen the 1980s–2000s rather than being essential.
 
 **Selection rules for the final set**
 - At least five lists in total, covering both kinds.
-- Every decade covered by at least two lists. The 1990s and 2000s need particular care, because the radio lists above lean towards older songs.
+- Every decade before 1990 covered by at least two lists. From 1990, view counts carry most of the signal, so one list per decade is enough.
 - Lists that name the film are preferred. Lists without film names create ambiguous matches, and those cost curator time (band 5).
 - Collecting the lists needs no curator time. A published list takes a few hours. A programme list built from episode pages (rows 5 to 8) takes longer, roughly a day or two each, depending on how many episodes are captured.
 
@@ -80,37 +89,49 @@ These programmes have no single published playlist. Each programme's list is bui
 - *Jaimala:* none found.
 
 ## 6. Trial cut
-Once the catalog has been seeded from the source database (plan-m1.md, WP7), the chosen lists are ingested and matched, and a trial cut is run. The trial changes nothing in the catalog. It reports, per decade:
-- the number of recordings;
+The trial uses the seeded catalog and the `video_url` links. It changes nothing in the catalog. It runs in two parts.
+
+**Part 1, views (can run now):** the view counts of the 55,090 linked videos are fetched (about 1,100 API requests, within one day's free quota) and reported per decade:
+- songs with a usable video, a shared video, or none;
+- songs at or above 1,000,000 views, and the distribution below it (100,000 to 1,000,000; under 100,000);
+- the share of each decade that is popular by views alone.
+
+**Part 2, lists (after the lists are collected):** for each decade,
 - how many recordings each list matched, and how many entries matched nothing or were ambiguous;
 - how many recordings are on 0, 1, 2, 3 and more lists;
-- the resulting popular share under each boundary option below.
+- the popular share by lists under each boundary option below, by views, by both, and by either (the combined rule).
 
-**Boundary rule.** With lists counted by editorial selection, the classic decades may have far more than 10 % of their songs on two or more lists. The options are:
+**Boundary rule for the list signal.** With lists counted by editorial selection, the classic decades may have far more than 10 % of their songs on two or more lists. The options are:
 
 | Option | Rule | Effect |
 |---|---|---|
-| A | Every recording on at least two lists is popular (current proposal) | Simple, but the popular share may far exceed 10 % in the classic decades. |
+| A | Every recording on at least two lists is popular by lists | Simple, but the share may far exceed 10 % in the classic decades. |
 | B | Raise the floor to three lists | Keeps closer to 10 % where lists overlap heavily. |
-| C | No floor: strict top 10 % by score, with all recordings tied at the boundary included | Closest to P-08; the share overshoots only by the tie. |
+| C | No floor: strict top 10 % by list score, with all recordings tied at the boundary included | Closest to P-08; the share overshoots only by the tie. |
 
-**Recommendation:** decide on the trial figures. If option A keeps every decade at or below about 15 % popular, keep it. Otherwise use option C.
+**What to look for.**
+- **The popular share per decade.** Under the combined rule it is no longer about 10 % by design: newer decades may have a large popular share from views. That is accepted, but the trial shows it before sign-off.
+- **The size of the popular segment against the focus set.** The focus set includes every popular recording, up to about 10,000 (P-11). If the popular recordings exceed that, the product owner raises P-11 or keeps the highest-ranked ones (spec FR-05).
 
 ## 7. Known bias, to be disclosed
-- Curated lists favour famous singers and composers. A well-made song by a lesser-known artist may be long-tail.
-- Radio lists favour what was broadcast most, and anthologies favour each era's best-known hits. The report shows each song's count from each kind as well as the total.
-- Decades come from release years in the uncleaned source data, which may be wrong for some records.
+- **Views favour recent songs.** Online video only exists from 2005, and newer films are promoted online. This is accepted by the product manager; lists keep the older decades represented.
+- **Views count every viewer,** not only the target listeners (born 1970s–1990s). Views may be inflated by promotion, and an upload may be removed or merged later. The dated snapshot fixes the numbers used.
+- **Curated lists** favour famous singers and composers, and each kind of list has its own slant: radio favours what was broadcast most, anthologies each era's best-known hits.
+- **Decades** come from release years in the uncleaned source data, which may be wrong for some records.
 
-The quality report names the lists used and states these biases (design §14.1).
+The quality report names the lists and the view snapshot used, shows per decade how many songs each signal made popular, and states these biases (design §14.1).
+
+**Permissions.** The YouTube API terms limit how long API data such as view counts may be stored. Permissions are deferred to the Release gate (NFR-06), so this does not block the trial, but it is added to the permissions review.
 
 ## 8. Sign-off
 **Step 1: method (now)**
-- [ ] Curated lists as the popularity signal, with the two kinds of list (§3).
-- [ ] A list is one editorial selection, with the rules in §4.
-- [ ] Per-decade cut at P-08 = 10 %; no list means long-tail.
+- [ ] Two popularity signals: online view counts and curated lists (§2).
+- [ ] Views: the linked video's count, dated snapshot, popular at 1,000,000 views or more; uploads may be summed for songs that could cross the threshold (§3).
+- [ ] Lists: nostalgia anthologies and radio programme lists, a list is one editorial selection (§4), per-decade cut at P-08 = 10 % by list score.
+- [ ] Combined: popular if either signal says so (option 2); a missing signal never penalises a song.
 
 **Step 2: lists and boundary (after the trial cut)**
 - [ ] The final set of lists (§5).
-- [ ] The boundary rule (§6), and the resulting P-08 wording in spec.md, which then loses its "proposed" label.
+- [ ] The boundary rule for the list signal (§6), and the resulting P-08 wording in spec.md, which then loses its "proposed" label.
 
-The baseline draw (plan-m1.md, WP8) runs only after step 2.
+The focus-set and baseline draws (plan-m1.md, WP8) run only after step 2.

@@ -102,6 +102,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 
 ### WP8. Popularity lists and baseline draw (G-4, G-5)
 This package depends on D-1, which is signed off in two steps ([d1-popularity-proposal.md](d1-popularity-proposal.md)). Building it needs step 1 (the method). Running the baseline draw needs step 2 (the lists and the boundary rule, decided on the trial cut). Everything else in M1 can be built and accepted without D-1.
+- **View counts.** `verimu catalog ingest views` reads the YouTube video ids from the `video_url` column of the source snapshot, fetches their view counts through the YouTube Data API (about 1,100 requests), and stores them as one dated `video_views` snapshot (popularity only). It needs a YouTube Data API key in `.env`. Part 1 of the trial cut reports the counts per decade.
 - **Template.** A spreadsheet template for lists, one row per entry: list, publisher, kind, date, title, film, year.
 - **Ingest.** `verimu catalog ingest lists` reads the template. Each list becomes a snapshot.
 - **Match.** `verimu catalog lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
