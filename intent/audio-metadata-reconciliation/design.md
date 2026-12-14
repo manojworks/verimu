@@ -674,12 +674,23 @@ There is no agreed single popularity metric. Two signals are combined (product o
 
 A song is **popular if either signal says so** (option 2). A missing signal never penalises a song: a song with no video can be popular by lists, and a song on no list can be popular by views.
 
+**What "same song" means (product owner, 2026-12-14).** Popularity belongs to the song, not to one recording of it. An original, its remixes and covers, and its happy and sad or male and female versions are all the same song.
+- **Same song:** the same title and the same lyrics. Composer, singers and release year are **not** considered: songs are often re-recorded or re-orchestrated later by a different composer.
+- **Same title:** equal title comparison keys (§6).
+- **Same lyrics, with tolerance:** the lyrics comparison keys score at least **85** on token-set similarity (rapidfuzz), compared within one script (Roman with Roman, otherwise Devanagari with Devanagari). Token-set similarity also accepts lyrics wholly contained in the other's, such as a remix that uses only the chorus, or a source text missing a verse.
+- **Songs without lyrics are never grouped:** a recording with no lyrics in either script stands alone. It keeps its own view and list signals.
+- **Traditional texts** (for example *Hanuman Chalisa*, *Vande Mataram*) are one song each, however many tunes they were recorded to.
+- **The original recording** of a song is its earliest recording by release year that is not a remix and not a compilation re-release. It carries the song's popularity into the focus set (spec FR-05); remixes keep their category and stay out of the focus set.
+- **Calibration (trial catalog, 2026-12-14):** 3,997 recordings share a title with another (excluding the junk title "List of songs", 370 recordings, listed for cleanup); 785 of them have no lyrics. Of 2,036 same-title pairs with lyrics, 1,174 score under 70 (different songs), 685 score 85 or more (same song), and 177 fall between 70 and 85. The trial lists those 177 pairs so the threshold can be checked.
+- **Popularity only:** this grouping is used to compute popularity. It merges nothing and creates no review items; proper work detection with review remains in M2 (spec FR-24).
+
 **0. View counts.**
 - **Source:** the YouTube video linked in the source database's `video_url` (81 % of songs, 55,090 distinct videos). Counts come from the YouTube Data API.
 - **Snapshot:** the counts are ingested by a `video_views` adapter as one dated source snapshot, frozen like the others. The registry note is **popularity only**.
-- **Threshold:** at least 1,000,000 views is popular by views.
-- **Several uploads:** a count may be the sum over several uploads of the same recording. Extra uploads are looked up only for songs between 100,000 and 1,000,000 views that the lists do not make popular, because a search costs about 100 times the API quota of a count. Remixes and covers are never added.
-- **Shared videos:** a video linked to more than one song (typically a full-album upload; 3,327 songs) gives none of them a view signal.
+- **Threshold:** a song is popular by views when its recordings have at least 1,000,000 views in total.
+- **Several uploads and recordings:** a song's count is the sum over the uploads of all its recordings, including remixes and covers. Extra uploads are looked up only for songs between 100,000 and 1,000,000 views that the lists do not make popular, because a search costs about 100 times the API quota of a count. A found upload counts when its title contains the song's title and names the film or album, or no other song has that title.
+- **Medleys** (and mashups and jukeboxes) are excluded: their views count toward none of their songs.
+- **Shared videos:** a video linked to several recordings counts once if they are all the same song; otherwise (typically a full-album upload; 3,327 songs share a video) it counts for none.
 
 **1. Choose the lists.** The product owner has chosen two kinds of list, because they reflect what the target users grew up with (mainly 1980s–2000s songs, plus the 1950s–70s classics heard at home and on radio):
 - **nostalgia anthologies:** the song sets preloaded on retro music players, and box sets aimed at this age group;
@@ -709,7 +720,7 @@ Rules for the set of lists:
 **5. Cut.**
 - **By lists, within each decade** (by release year): recordings in the top P-08 share by list score are popular by lists. The boundary rule (a floor of two lists, three lists, or a strict top share with ties) is chosen on a **trial cut** on the real catalog ([d1-popularity-proposal.md](d1-popularity-proposal.md) §6).
 - **By views:** at least 1,000,000 views.
-- **Combined:** popular if popular by views or by lists; otherwise long-tail.
+- **Combined:** a song is popular if popular by views or by lists (a song is on a list if any of its recordings is); otherwise long-tail. Every recording of a popular song is popular; only the original enters the focus set.
 - **Ranking within the popular segment,** where one is needed (FR-05): popular by both signals first, then by list score, then by views.
 - **Unknown year:** a recording whose release year is unknown is cut against the whole catalog for the list signal; the view threshold does not depend on the year.
 

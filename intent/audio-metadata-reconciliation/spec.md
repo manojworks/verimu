@@ -53,7 +53,7 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
 | Term | Meaning |
 |---|---|
 | **Recording (song)** | A specific sung performance as released, for example a particular film song. This is the unit the catalog grades. |
-| **Work** | The underlying composition (tune and lyrics). One work may have several recordings, such as happy and sad versions or male and female versions. |
+| **Work** (song) | The song itself, identified by its title and lyrics (product owner, 2026-12-14). Composer, singers and release year do not decide it, because songs are often re-recorded or re-orchestrated later. One work may have several recordings: happy and sad versions, male and female versions, remixes and covers. A traditional text (for example *Hanuman Chalisa*) is one work, whatever its tune. |
 | **Album** | The film, album or single on which a recording appeared. Each album has a type: *film soundtrack*, *non-film album* or *single*. Shown to users as "film/album". |
 | **Person** | A singer, composer/music director, lyricist or on-screen performer. Each person is identified once, with a canonical name and any number of aliases. |
 | **Field** | One attribute of a recording, for example title, singers or year. |
@@ -72,7 +72,7 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
 | **Release (milestone)** | The first time catalog data is made available to registered end users. This happens in Increment 2 at the earliest. "Release" is used only in this sense in this spec. |
 
 **Popular and long-tail songs.** Every quality figure is reported separately for these two segments.
-- **Popular** songs are the widely known ones (P-08): songs with at least 1,000,000 online views, or in the top 10 % of their decade by how many curated lists they appear on. They tend to appear in many sources, are well documented, and errors in them are quickly noticed.
+- **Popular** songs are the widely known ones (P-08). Popularity belongs to the work, so a popular remix makes its original popular. A work is popular with at least 1,000,000 online views across its recordings (medleys excluded), or in the top 10 % of their decade by how many curated lists they appear on. They tend to appear in many sources, are well documented, and errors in them are quickly noticed.
 - **Long-tail** songs are all the others: lesser-known songs from smaller films, non-film albums and less-remembered artists. They usually have fewer and weaker sources, and errors are expected to cluster there.
 - **Why the split matters.** Popular songs dominate any single overall accuracy figure, so an overall figure can look good while long-tail data stays poor. The intent requires that unevenness to be visible.
 - **Where the signal comes from.** The popularity signal must come from outside the sources used for grading, so that it does not simply mirror data quality. Proposed, pending product owner sign-off (open question 2):
