@@ -286,6 +286,18 @@ comparison_key = Table(
     _ts(),
 )
 
+review_timer = Table(
+    "review_timer", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("review_item_id", BigInteger, ForeignKey("review_item.id"), nullable=False),
+    Column("curator_id", Integer, ForeignKey("curator.id"), nullable=False),
+    _ts("opened_at"),
+    _ts("last_beat_at"),
+    Column("seconds", Integer, nullable=False),
+    Column("capped", Boolean, nullable=False),
+    _decision(),
+)
+
 HISTORY_TABLES: tuple[str, ...] = (
     "parameter_set", "source_history", "source_record", "snapshot_freeze",
     "recording", "work", "album", "person",
@@ -297,6 +309,6 @@ HISTORY_TABLES: tuple[str, ...] = (
 """Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
 
 WORKING_TABLES: tuple[str, ...] = (
-    "source", "source_snapshot", "pipeline_run", "review_item", "curator",
+    "source", "source_snapshot", "pipeline_run", "review_item", "curator", "review_timer",
 )
 """Tables the application role may update (G-6)."""

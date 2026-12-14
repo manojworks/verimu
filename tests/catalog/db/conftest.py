@@ -162,3 +162,11 @@ def create_source_db(admin_url: URL, name: str, setup_sql: str) -> str:
     owner.dispose()
     return admin_url.set(database=name, username="source_reader",
                          password=SOURCE_PASSWORD).render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session")
+def seed_source_url(admin_url) -> str:
+    """The source database of seed_data.py, created once."""
+    from .seed_data import SOURCE_SQL
+
+    return create_source_db(admin_url, "verimu_source_seed", SOURCE_SQL)

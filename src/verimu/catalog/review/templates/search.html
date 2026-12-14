@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Search{% if q %}: {{ q }}{% endif %}</h1>
+{% if q and not (songs or people or albums) %}<p class="hint">Nothing found.</p>{% endif %}
+{% if songs %}<h2>Songs</h2><table class="list">
+  {% for s in songs %}<tr><td><a href="/songs/{{ s.id }}">{{ s.title }}</a></td>
+    <td class="deva">{{ s.title_devanagari }}</td><td>{{ s.album }}</td><td>{{ s.year }}</td></tr>{% endfor %}
+</table>{% endif %}
+{% if people %}<h2>People</h2><ul>{% for p in people %}
+  <li><a href="/people/{{ p.entity_id }}">{{ p.text }}</a></li>{% endfor %}</ul>{% endif %}
+{% if albums %}<h2>Films and albums</h2><ul>{% for a in albums %}
+  <li><a href="/albums/{{ a.entity_id }}">{{ a.text }}</a></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

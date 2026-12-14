@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block body %}
+{% if not frozen %}
+<p class="warning">No frozen baseline yet: decisions are not possible until the snapshots
+are frozen (FR-60).</p>
+{% endif %}
+<section class="bands">
+  <h2>Open review items</h2>
+  <table class="counts">
+    <tr>{% for b, label in [(1, 'Core conflicts'), (2, 'Person merges'), (3, 'Baseline'),
+                            (4, 'Audit'), (5, 'Other')] %}
+      <td><a href="/?band={{ b }}"><b>{{ counts.get(b, 0) }}</b><br>Band {{ b }}: {{ label }}</a></td>
+    {% endfor %}</tr>
+  </table>
+  {% if request.query_params.get('empty') %}
+  <div class="notice"><b>The queue is empty{{ ' for these filters' if query }}.</b>
+    There is no open item to review{{ '; clear the filters to see all items' if query }}.
+    In this milestone, items come from <b>Flag or correct</b> on a song page: search for a
+    song (/) and flag a field. Pipeline items arrive with the baseline sample and the
+    reconciler.</div>
+  {% endif %}
+  <p><a class="button primary" href="/next{{ '?' + query if query }}" accesskey="n">
+     Next item (n)</a>
+     <span class="hint">{{ counts.values() | sum }} open item{{ '' if counts.values() | sum == 1 else 's' }}</span></p>
+</section>
+<section>
+  <form class="filters" method="get" action="/">
+    <label>Band <select name="band"><option value="">any</option>
+      {% for b in range(1, 6) %}<option {{ 'selected' if filters.band == b }}>{{ b }}</option>{% endfor %}
+    </select></label>
+    <label>Field <select name="field"><option value="">any</option>
+      {% for name, spec in fields.items() %}<option value="{{ name }}"
+        {{ 'selected' if filters.field == name }}>{{ spec.label }}</option>{% endfor %}
+    </select></label>
+    <label>Kind <select name="kind"><option value="">any</option>
+      {% for k in ['curator_raised', 'conflict', 'single_source', 'lyrics_check', 'baseline',
+                   'audit', 'person_merge', 'record_merge'] %}
+        <option {{ 'selected' if filters.kind == k }}>{{ k }}</option>{% endfor %}
+    </select></label>
+    <label>Decade <input name="decade" size="5" placeholder="1960"
+           value="{{ filters.decade or '' }}"></label>
+    {% if filters.person_id %}<input type="hidden" name="person" value="{{ filters.person_id }}">
+      <span class="tag">person {{ filters.person_id }}</span>{% endif %}
+    {% if filters.album_id %}<input type="hidden" name="album" value="{{ filters.album_id }}">
+      <span class="tag">album {{ filters.album_id }}</span>{% endif %}
+    <button>Filter</button> <a href="/">Clear</a>
+  </form>
+  {% if rows %}
+  <table class="list">
+    <tr><th>Band</th><th>Kind</th><th>Field</th><th>Song</th><th>Opened</th></tr>
+    {% for it, s in rows %}
+    <tr><td>{{ it.band }}</td><td>{{ it.kind }}</td>
+      <td>{{ fields[it.target.field].label if it.target.field in fields else it.target.field }}</td>
+      <td><a href="/items/{{ it.id }}{{ '?' + query if query }}">{{ s.title if s else '' }}
+        <span class="deva">{{ s.title_devanagari if s else '' }}</span></a></td>
+      <td>{{ it.created_at.strftime('%Y-%m-%d') }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="hint">No open items{{ ' match these filters' if query }}. Use search to find a
+     song and flag a field.</p>
+  {% endif %}
+  <p class="hint">{{ recordings }} recordings in the catalog.</p>
+</section>
+{% endblock %}

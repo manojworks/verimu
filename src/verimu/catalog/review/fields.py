@@ -1,0 +1,42 @@
+"""The recording fields the curator app knows (spec §5), and how each is entered."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class Kind(StrEnum):
+    TEXT = "text"          # a single line of text
+    LONG_TEXT = "long"     # lyrics
+    YEAR = "year"
+    ALBUM = "album"        # {"album_id": id}
+    CREDITS = "credits"    # {"persons": [ids], "order_status": ...}
+    TAGS = "tags"          # ["tag", ...]
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    name: str
+    label: str
+    kind: Kind
+    core: bool
+
+
+RECORDING_FIELDS: dict[str, FieldSpec] = {f.name: f for f in (
+    FieldSpec("title_roman", "Title (Roman)", Kind.TEXT, True),
+    FieldSpec("title_devanagari", "Title (Devanagari)", Kind.TEXT, True),
+    FieldSpec("album", "Film / album", Kind.ALBUM, True),
+    FieldSpec("release_year", "Release year", Kind.YEAR, True),
+    FieldSpec("singers", "Singers", Kind.CREDITS, True),
+    FieldSpec("music_director", "Music director", Kind.CREDITS, True),
+    FieldSpec("lyricist", "Lyricist", Kind.CREDITS, True),
+    FieldSpec("on_screen_performers", "On-screen performers", Kind.CREDITS, False),
+    FieldSpec("lyrics_roman", "Lyrics (Roman)", Kind.LONG_TEXT, False),
+    FieldSpec("lyrics_devanagari", "Lyrics (Devanagari)", Kind.LONG_TEXT, False),
+    FieldSpec("categories", "Categories (subjective)", Kind.TAGS, False),
+    FieldSpec("source_page", "Scraped from", Kind.TEXT, False),
+)}
+
+ALBUM_TYPES = ("film_soundtrack", "non_film_album", "single")
+PERSON_KINDS = ("individual", "group")
+ORDER_STATUSES = ("credited", "unspecified")
+YEAR_RANGE = (1900, 2100)

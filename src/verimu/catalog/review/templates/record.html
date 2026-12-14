@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Source record {{ row.source_record_key }}</h1>
+<p class="meta">Snapshot {{ row.snapshot_id }} · record {{ row.id }} · hash {{ row.content_hash[:16] }}…</p>
+<pre class="json">{{ payload }}</pre>
+{% endblock %}

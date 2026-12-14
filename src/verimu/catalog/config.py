@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     lyrics_roman_dir: Path | None = None
     lyrics_devanagari_dir: Path | None = None
 
+    session_secret: str | None = None
+    """Signs the curator app's session cookie (design §11.4). Keep it secret; changing it
+    logs everyone out."""
+
     mapping_path: Path = Path("config/source_mapping.yaml")
     """Column-to-field mapping for the source database (design §4, G-7)."""
 

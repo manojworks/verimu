@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Verimu curator{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{% if me %}
+<header class="top">
+  <a class="brand" href="/">Verimu curator</a>
+  <form class="search" action="/search" method="get">
+    <input type="search" name="q" placeholder="Search title, person or film, either script (/)"
+           value="{{ q or '' }}" id="search-box">
+  </form>
+  <span class="hours" title="Hours logged this week against the weekly budget">
+    {{ '%.1f' % hours }} / {{ '%.0f' % budget }} h this week</span>
+  <span class="who">{{ me.name }}</span>
+  <form action="/logout" method="post"><button class="link">Log out</button></form>
+</header>
+{% endif %}
+<main>{% block body %}{% endblock %}</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

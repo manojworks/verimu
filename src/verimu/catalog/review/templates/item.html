@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% macro val(name) %}{{ form.get(name, prefill.get(name, '')) }}{% endmacro %}
+{% block title %}{{ spec.label if spec else 'Item' }} · {{ song.title }}{% endblock %}
+{% block body %}
+<section class="item-head">
+  <p class="meta">Item {{ item.id }} · band {{ item.band }} · {{ item.kind }}
+    {% if item.target.note %}· note: “{{ item.target.note }}”{% endif %}</p>
+  <h1><a href="/songs/{{ rid }}">{{ song.title or '(no Roman title)' }}</a>
+      <span class="deva">{{ song.title_devanagari }}</span></h1>
+  <p class="meta">{{ song.album }}{% if song.year %} · {{ song.year }}{% endif %}</p>
+  <h2>{{ spec.label if spec else item.target.field }}{% if spec and spec.core %}
+      <span class="tag">core</span>{% endif %}</h2>
+</section>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<div class="cols">
+<section class="evidence-panel">
+  {% if blind %}
+    <p class="hint">Blind item: the pipeline's value and confidence are hidden (FR-44).</p>
+  {% elif current %}
+    <div class="current {{ 'long' if spec.kind == Kind.LONG_TEXT }}">{{ shown }}</div>
+    <p class="meta">Status <b>{{ current.status }}</b> · {{ current.method }}
+      {{ current.method_version }}{% if current.confidence is not none %} · confidence
+      {{ current.confidence }}{% endif %} ·
+      <a href="/songs/{{ rid }}/history/{{ fld }}">history ({{ versions }})</a></p>
+    {% if checks %}<ul class="checks">{% for c in checks %}
+      <li class="{{ c.result }}">{{ c.check_name }}: <b>{{ c.result }}</b>
+        {% if c.evidence %}<span class="meta">{{ c.evidence | tojson }}</span>{% endif %}</li>
+    {% endfor %}</ul>{% endif %}
+    {% if sources %}
+    <table class="list"><tr><th>Source</th><th>Tier</th><th>Record</th><th>Value in source</th></tr>
+      {% for s in sources %}<tr><td>{{ s.source }}</td><td>{{ s.tier or 'n/a' }}</td>
+        <td><a href="/records/{{ s.record_id }}">{{ s.record_key }}</a>
+            <span class="meta">snapshot {{ s.snapshot_id }}</span></td>
+        <td class="raw">{% if s.raw is string %}{{ s.raw[:300] }}{% elif s.raw %}{{ s.raw | join(', ') if s.raw is iterable else s.raw }}{% endif %}</td></tr>
+      {% endfor %}</table>
+    {% endif %}
+  {% else %}
+    <p class="hint">No value yet.</p>
+  {% endif %}
+
+  {% if related %}
+  <h3>Same film / album</h3>
+  <ul class="related">{% for s in related %}<li><a href="/songs/{{ s.id }}">{{ s.title }}</a>
+    <span class="deva">{{ s.title_devanagari }}</span></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+
+<section class="decide-panel">
+{% if item.state != 'open' %}
+  <p class="hint">This item is {{ item.state }}.</p>
+{% elif not decidable %}
+  <p class="hint">Items of kind {{ item.kind }} are decided in a later milestone.</p>
+{% else %}
+<form method="post" action="/items/{{ item.id }}/decide" id="decide-form">
+  <input type="hidden" name="timer_id" value="{{ timer or '' }}" id="timer-id">
+  <input type="hidden" name="query" value="{{ query }}">
+  <input type="hidden" name="return_to" value="{{ return_to }}">
+  <fieldset class="actions"><legend>Action</legend>
+    {% for a, key, label in [('accept', 'a', 'Accept current value'),
+                             ('enter', 'e', 'Enter a value'),
+                             ('reject', 'r', 'Reject (becomes unknown)'),
+                             ('unknown', 'u', 'Mark unknown')] %}
+    <label><input type="radio" name="action" value="{{ a }}" data-key="{{ key }}"
+      {{ 'checked' if form.get('action') == a }}> {{ label }} <kbd>{{ key }}</kbd></label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset class="value" data-for="enter"><legend>Value</legend>
+  {% if spec.kind == Kind.LONG_TEXT %}
+    <textarea name="value" rows="12">{{ val('value') }}</textarea>
+  {% elif spec.kind == Kind.ALBUM %}
+    <label>Film / album name <input name="album_name" value="{{ val('album_name') }}"></label>
+    {% if choices.album %}
+      <p class="hint">Which album is “{{ choices.album.name }}”?</p>
+      {% for c in choices.album.candidates %}
+      <label><input type="radio" name="album_choice" value="{{ c.entity_id }}">
+        {{ c.text }} <a href="/albums/{{ c.entity_id }}" target="_blank">(album {{ c.entity_id }})</a></label>
+      {% endfor %}
+      <label><input type="radio" name="album_choice" value="new"> A new album</label>
+    {% endif %}
+    <label>Type, for a new album <select name="album_type">
+      {% for t in album_types %}<option {{ 'selected' if form.get('album_type') == t }}>{{ t }}</option>{% endfor %}
+    </select></label>
+  {% elif spec.kind == Kind.CREDITS %}
+    <label>One person per line, in credited order (commas also separate people)
+      <textarea name="people" rows="4">{{ val('people') }}</textarea></label>
+    <label>Order <select name="order_status">
+      {% for o in ['unspecified', 'credited'] %}<option {{ 'selected' if val('order_status') == o }}>{{ o }}</option>{% endfor %}
+    </select></label>
+    {% for i, p in (choices.people or {}).items() %}
+      <div class="choice"><p>Who is “{{ p.name }}”?
+        {% if p.candidates %}<span class="hint">Close matches in the catalog:</span>
+        {% else %}<span class="hint">No one in the catalog has a similar name.</span>{% endif %}</p>
+      {% for c in p.candidates %}
+        <label><input type="radio" name="choice_{{ i }}" value="{{ c.entity_id }}"> {{ c.text }}
+          <a href="/people/{{ c.entity_id }}" target="_blank">(person {{ c.entity_id }})</a></label>
+      {% endfor %}
+        <label><input type="radio" name="choice_{{ i }}" value="new"> Not in the catalog: create a new person, kind
+          <select name="kind_{{ i }}">{% for k in person_kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
+      </div>
+    {% endfor %}
+  {% elif spec.kind == Kind.TAGS %}
+    <label>Tags, separated by commas <input name="value" value="{{ val('value') }}"></label>
+  {% else %}
+    <input name="value" value="{{ val('value') }}" {{ 'inputmode=numeric' if spec.kind == Kind.YEAR }}>
+  {% endif %}
+  </fieldset>
+
+  <fieldset class="evidence"><legend>Evidence</legend>
+    <label><input type="radio" name="evidence_kind" value="citation"
+      {{ 'checked' if form.get('evidence_kind', 'citation') == 'citation' }}> Citation</label>
+    <label><input type="radio" name="evidence_kind" value="assertion"
+      {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion
+      <span class="hint">(pending second review)</span></label>
+    <label>Source <input name="citation" value="{{ form.get('citation', '') }}"
+           placeholder="e.g. film credits, record sleeve, website"></label>
+    <label>URL (optional) <input name="citation_url" type="url"
+           value="{{ form.get('citation_url', '') }}"></label>
+    <label>Justification (for an assertion)
+      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <p class="hint">Mark unknown needs no evidence.</p>
+  </fieldset>
+  <p><button class="primary">Save decision</button>
+     <a href="/next?skip={{ item.id }}{{ '&' + query if query }}" data-key="n">Skip (n)</a></p>
+</form>
+{% endif %}
+</section>
+</div>
+{% endblock %}

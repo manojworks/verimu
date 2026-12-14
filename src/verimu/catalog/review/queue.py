@@ -1,0 +1,120 @@
+"""The review queue (design §11.1; spec FR-40, FR-41, FR-48)."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import Connection, and_, case, func, insert, or_, select, text
+
+from verimu.catalog.model.tables import review_item
+from verimu.catalog.review.fields import RECORDING_FIELDS
+
+SEGMENT_ORDER = case((review_item.c.segment == "long_tail", 0),
+                     (review_item.c.segment.is_(None), 1), else_=2)
+ORDER = (review_item.c.band, review_item.c.is_core.desc(), review_item.c.records_affected.desc(),
+         SEGMENT_ORDER, review_item.c.created_at, review_item.c.id)
+
+
+@dataclass(frozen=True)
+class Filters:
+    band: int | None = None
+    kind: str | None = None
+    field: str | None = None
+    decade: int | None = None
+    person_id: int | None = None
+    album_id: int | None = None
+
+    @classmethod
+    def from_query(cls, q: dict[str, str]) -> "Filters":
+        def num(name: str) -> int | None:
+            value = (q.get(name) or "").strip()
+            return int(value) if value.isdigit() else None
+        return cls(band=num("band"), kind=q.get("kind") or None, field=q.get("field") or None,
+                   decade=num("decade"), person_id=num("person"), album_id=num("album"))
+
+    def as_query(self) -> dict[str, Any]:
+        return {k: v for k, v in (("band", self.band), ("kind", self.kind),
+                                  ("field", self.field), ("decade", self.decade),
+                                  ("person", self.person_id), ("album", self.album_id))
+                if v is not None}
+
+
+def _target_recording():
+    return func.cast(review_item.c.target["entity_id"].astext, review_item.c.id.type)
+
+
+def _where(f: Filters) -> list[Any]:
+    conds: list[Any] = [review_item.c.state == "open"]
+    if f.band is not None:
+        conds.append(review_item.c.band == f.band)
+    if f.kind:
+        conds.append(review_item.c.kind == f.kind)
+    if f.field:
+        conds.append(review_item.c.target["field"].astext == f.field)
+    rec = _target_recording()
+    if f.decade is not None:
+        conds.append(rec.in_(text(
+            "SELECT entity_id FROM field_value_current WHERE entity_type = 'recording' "
+            "AND field = 'release_year' AND (value #>> '{}')::int / 10 * 10 = :decade"
+        ).bindparams(decade=f.decade)))
+    if f.person_id is not None:
+        conds.append(rec.in_(text(
+            "SELECT entity_id FROM field_value_current WHERE entity_type = 'recording' "
+            "AND field IN ('singers', 'music_director', 'lyricist', 'on_screen_performers') "
+            "AND value @> jsonb_build_object('persons', jsonb_build_array(:person))"
+        ).bindparams(person=f.person_id)))
+    if f.album_id is not None:
+        conds.append(rec.in_(text(
+            "SELECT entity_id FROM field_value_current WHERE entity_type = 'recording' "
+            "AND field = 'album' AND value ->> 'album_id' = :album"
+        ).bindparams(album=str(f.album_id))))
+    return conds
+
+
+def next_item(conn: Connection, f: Filters = Filters(), skip: list[int] | None = None):
+    conds = _where(f)
+    if skip:
+        conds.append(review_item.c.id.not_in(skip))
+    return conn.execute(select(review_item).where(and_(*conds)).order_by(*ORDER)
+                        .limit(1)).one_or_none()
+
+
+def open_items(conn: Connection, f: Filters = Filters(), limit: int = 50):
+    return conn.execute(select(review_item).where(and_(*_where(f))).order_by(*ORDER)
+                        .limit(limit)).all()
+
+
+def open_counts(conn: Connection) -> dict[int, int]:
+    rows = conn.execute(select(review_item.c.band, func.count()).where(
+        review_item.c.state == "open").group_by(review_item.c.band))
+    return {band: n for band, n in rows}
+
+
+def get_item(conn: Connection, item_id: int):
+    return conn.execute(select(review_item).where(review_item.c.id == item_id)).one_or_none()
+
+
+def raise_item(conn: Connection, curator_id: int, recording_id: int, field: str,
+               note: str = "") -> int:
+    """A curator-raised item for one field (design §11.6): band 1 if core, else band 5.
+    An open curator-raised item for the same field is reused."""
+    spec = RECORDING_FIELDS[field]
+    target = {"entity_type": "recording", "entity_id": recording_id, "field": field}
+    existing = conn.execute(select(review_item.c.id).where(
+        review_item.c.state == "open", review_item.c.kind == "curator_raised",
+        review_item.c.target.contains(target))).scalar()
+    if existing is not None:
+        return existing
+    if note.strip():
+        target["note"] = note.strip()
+    return conn.execute(insert(review_item).values(
+        kind="curator_raised", band=1 if spec.core else 5, target=target, is_core=spec.core,
+        records_affected=1, created_by_curator=curator_id).returning(review_item.c.id)
+    ).scalar_one()
+
+
+def items_for_recording(conn: Connection, recording_id: int):
+    return conn.execute(select(review_item).where(
+        review_item.c.state == "open",
+        or_(review_item.c.target.contains({"entity_id": recording_id,
+                                           "entity_type": "recording"})))
+        .order_by(review_item.c.id)).all()

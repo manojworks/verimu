@@ -558,6 +558,28 @@ The new entity's identity row and its name field values are written with the sam
 - **Roles.** Roles are *curator* and *adjudicator*. The adjudicator role exists but is not assigned while there is one curator.
 - **Attribution.** Every decision stores `curator_id` (NFR-04).
 
+### 11.4a Delivered in M1 (slice 5, 2026-12-13)
+- **Delivered:**
+  - login;
+  - the queue, with its order and filters, the next and skip actions, and the band counts;
+  - the field item screen, with the current value, its sources and raw source values, checks, and related songs;
+  - the four field actions: accept, enter, reject and mark unknown. *Mark unknown* needs no evidence (FR-43), and the others need a citation or an assertion;
+  - creating a person or album within a decision;
+  - keyboard shortcuts;
+  - time logging, through a `review_timer` working table and a heartbeat every minute while the curator is active;
+  - the weekly hours against the budget, shown in the header;
+  - search in either script;
+  - the song, person and album pages, field history and source-record view;
+  - Flag or correct, and the curator account commands.
+- **Moved to slice 6:** the baseline item layout (identity anchor, hidden fields, `baseline_label`), because it needs the baseline draw.
+- **Later milestones:**
+  - merge actions (confirm, split), in M3 with merges;
+  - group member links and person aliases, in M3;
+  - the batch alias action, which needs aliases;
+  - grades on the song page, which come with the grader.
+- **Fonts:** Devanagari uses the operating system's fonts (Noto Sans Devanagari, Kohinoor Devanagari or Mangal), so nothing is downloaded on the LAN.
+- **Checked on the real data** (local throwaway copy, 69,940 songs): search answers in under 0.15 s in either script; song and item pages take under 0.2 s; a person with thousands of songs takes about 0.35 s.
+
 ### 11.5 One-curator mode
 A configuration flag `second_review_enabled = false` (spec §3, FR-46) has these effects:
 - every decision gets `single_reviewer = true`;

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ song.title }}{% endblock %}
+{% block body %}
+<h1>{{ song.title or '(no Roman title)' }} <span class="deva">{{ song.title_devanagari }}</span></h1>
+<p class="meta">{% if album_id %}<a href="/albums/{{ album_id }}">{{ song.album }}</a>{% endif %}
+  {% if song.year %} · {{ song.year }}{% endif %} · source record {{ source_key or 'none' }}
+  · grade: not graded yet</p>
+<table class="list song">
+  <tr><th>Field</th><th>Value</th><th>Status</th><th>Sources and checks</th><th></th></tr>
+  {% for spec, v, shown, srcs, checks in rows %}
+  <tr>
+    <td>{{ spec.label }}{% if spec.core %} <span class="tag">core</span>{% endif %}</td>
+    <td class="{{ 'long' if spec.kind == Kind.LONG_TEXT }}">
+      {% if spec.kind == Kind.CREDITS and v and v.value %}
+        {% for pid in people.get(spec.name, []) %}<a href="/people/{{ pid }}">{{ person_names.get(pid, pid) }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if v.value.order_status == 'credited' %} <span class="meta">(credited order)</span>{% endif %}
+      {% elif spec.kind == Kind.LONG_TEXT %}<details><summary>{{ shown[:60] }}…</summary>{{ shown }}</details>
+      {% else %}{{ shown }}{% endif %}</td>
+    <td>{{ v.status if v else '—' }}</td>
+    <td class="meta">{% for s in srcs %}{{ s.source }} <a href="/records/{{ s.record_id }}">#{{ s.record_id }}</a>{{ ', ' if not loop.last }}{% endfor %}
+      {% for c in checks %}<br><span class="{{ c.result }}">{{ c.check_name }}: {{ c.result }}</span>{% endfor %}
+      {% if v %}<br><a href="/songs/{{ rid }}/history/{{ spec.name }}">history</a>{% endif %}</td>
+    <td>{% if open_items.get(spec.name) %}
+        <a class="button" href="/items/{{ open_items[spec.name].id }}?return_to=/songs/{{ rid }}">Open item</a>
+      {% else %}
+        <form method="post" action="/songs/{{ rid }}/flag"><input type="hidden" name="field" value="{{ spec.name }}">
+          <button>Flag or correct</button></form>
+      {% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

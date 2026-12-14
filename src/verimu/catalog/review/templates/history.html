@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block body %}
+<h1><a href="/songs/{{ rid }}">{{ song.title }}</a> <span class="deva">{{ song.title_devanagari }}</span></h1>
+<h2>History of {{ spec.label }}</h2>
+<table class="list">
+  <tr><th>Version</th><th>Value</th><th>Status</th><th>How</th><th>Evidence</th></tr>
+  {% for v in versions %}
+  <tr class="{{ 'current' if loop.first }}">
+    <td>{{ v.row.id }}{% if v.row.supersedes_id %}<br><span class="meta">replaces {{ v.row.supersedes_id }}</span>{% endif %}
+        <br><span class="meta">{{ v.row.created_at.strftime('%Y-%m-%d %H:%M') }}</span></td>
+    <td class="{{ 'long' if spec.kind == Kind.LONG_TEXT }}">{{ v.shown if v.row.value is not none else '(none)' }}</td>
+    <td>{{ v.row.status }}</td>
+    <td>{{ v.row.method }} {{ v.row.method_version }}{% if v.curator %}<br>by {{ v.curator }}{% endif %}</td>
+    <td>{% if v.decision %}{{ v.decision.action }} ·
+          {% if v.decision.evidence_kind == 'citation' %}citation: {{ v.decision.citation }}
+            {% if v.decision.citation_url %}<a href="{{ v.decision.citation_url }}" rel="noreferrer">link</a>{% endif %}
+          {% elif v.decision.evidence_kind == 'assertion' %}curator assertion: {{ v.decision.justification }}
+            {% if v.decision.single_reviewer %}<span class="tag">pending second review</span>{% endif %}
+          {% else %}no evidence (unknown){% endif %}
+          <br><span class="meta">{{ (v.decision.seconds_spent / 60) | round(1) }} min{{ ', capped' if v.decision.seconds_capped }}</span>
+        {% endif %}
+        {% for s in v.sources %}<br>{{ s.source }} <a href="/records/{{ s.record_id }}">{{ s.record_key }}</a>{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

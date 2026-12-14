@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="meta">{{ what }}{% if detail %} · {{ detail }}{% endif %}</p>
+<h1>{{ title }}</h1>
+<p><a href="/?{{ filter_key }}={{ entity_id }}">Open review items for these songs</a></p>
+<table class="list">{% for s in songs %}<tr><td><a href="/songs/{{ s.id }}">{{ s.title }}</a></td>
+  <td class="deva">{{ s.title_devanagari }}</td><td>{{ s.album }}</td><td>{{ s.year }}</td></tr>{% endfor %}
+</table>
+{% if songs|length >= 100 %}<p class="hint">Showing the first {{ songs|length }} songs.</p>{% endif %}
+{% endblock %}

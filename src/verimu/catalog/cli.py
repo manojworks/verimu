@@ -29,6 +29,8 @@ snapshot_app = typer.Typer(no_args_is_help=True, help="Snapshots and the frozen 
 app.add_typer(survey_app, name="survey")
 app.add_typer(ingest_app, name="ingest")
 app.add_typer(snapshot_app, name="snapshot")
+curator_app = typer.Typer(no_args_is_help=True, help="Curator accounts (design \u00a711.4).")
+app.add_typer(curator_app, name="curator")
 
 EvidenceOpt = Annotated[str, typer.Option("--evidence", help="Why the change is made.")]
 ByOpt = Annotated[str, typer.Option("--by", help="Who makes the change.")]
@@ -261,3 +263,96 @@ def seed() -> None:
         typer.secho(f"  skipped {reason}: {info['count']}", fg=typer.colors.YELLOW)
     for check, count in report["checks_failed"].items():
         typer.secho(f"  check failed {check}: {count}", fg=typer.colors.YELLOW)
+
+
+def _password() -> str:
+    return typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+
+
+@curator_app.command("add")
+def curator_add(
+    name: str,
+    role: Annotated[str, typer.Option(help="curator or adjudicator.")] = "curator",
+) -> None:
+    """Create a curator account. Prompts for the password."""
+    from verimu.catalog.review import auth
+
+    password = _password()
+    try:
+        with _app_engine().begin() as conn:
+            auth.add_curator(conn, name, password, role)
+    except auth.AccountError as e:
+        _fail(str(e))
+    typer.echo(f"Curator {name} created.")
+
+
+@curator_app.command("password")
+def curator_password(name: str) -> None:
+    """Set a new password for a curator. Prompts for it."""
+    from verimu.catalog.review import auth
+
+    password = _password()
+    try:
+        with _app_engine().begin() as conn:
+            auth.set_password(conn, name, password)
+    except auth.AccountError as e:
+        _fail(str(e))
+    typer.echo(f"Password of {name} changed.")
+
+
+@curator_app.command("disable")
+def curator_disable(name: str) -> None:
+    """Deactivate an account. Its decisions stay attributed to it."""
+    from verimu.catalog.review import auth
+
+    try:
+        with _app_engine().begin() as conn:
+            auth.set_active(conn, name, False)
+    except auth.AccountError as e:
+        _fail(str(e))
+    typer.echo(f"Curator {name} disabled.")
+
+
+@curator_app.command("enable")
+def curator_enable(name: str) -> None:
+    """Reactivate an account."""
+    from verimu.catalog.review import auth
+
+    try:
+        with _app_engine().begin() as conn:
+            auth.set_active(conn, name, True)
+    except auth.AccountError as e:
+        _fail(str(e))
+    typer.echo(f"Curator {name} enabled.")
+
+
+@curator_app.command("list")
+def curator_list() -> None:
+    """List curator accounts."""
+    from verimu.catalog.review import auth
+
+    with _app_engine().connect() as conn:
+        for c in auth.list_curators(conn):
+            typer.echo(f"{c.name:24} {c.role:12} {'active' if c.active else 'disabled'}")
+
+
+@app.command("serve")
+def serve(
+    host: Annotated[str, typer.Option(help="Address to listen on: the server's LAN address.")]
+    = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port.")] = 8000,
+) -> None:
+    """Run the curator app (design \u00a711). LAN only: never expose it to the internet."""
+    import uvicorn
+
+    from verimu.catalog.review.app import create_app
+
+    settings = get_settings()
+    if not settings.session_secret:
+        _fail("VERIMU_SESSION_SECRET is not set. Generate one with: "
+              "python -c 'import secrets; print(secrets.token_urlsafe(32))'")
+    raw_columns = {}
+    if settings.mapping_path.exists():
+        raw_columns = load_mapping(settings.mapping_path, require_reviewed=False).columns
+    uvicorn.run(create_app(_app_engine(), settings.session_secret, raw_columns),
+                host=host, port=port, proxy_headers=False)
