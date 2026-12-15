@@ -298,13 +298,27 @@ review_timer = Table(
     _decision(),
 )
 
+view_check = Table(
+    "view_check", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("review_item_id", BigInteger, ForeignKey("review_item.id"), nullable=False),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), nullable=False),
+    Column("automated_views", BigInteger, nullable=False),
+    Column("automated_uploads", JSONB, nullable=False),
+    Column("verdict", Text, nullable=False),
+    Column("curator_views", BigInteger),
+    Column("curator_uploads", ARRAY(Text)),
+    _decision(),
+    _ts(),
+)
+
 HISTORY_TABLES: tuple[str, ...] = (
     "parameter_set", "source_history", "source_record", "snapshot_freeze",
     "recording", "work", "album", "person",
     "field_value", "field_value_source", "field_value_check",
     "decision", "merge_event", "grade",
     "baseline_sample", "baseline_member", "baseline_label", "popularity_match",
-    "entity_origin", "comparison_key",
+    "entity_origin", "comparison_key", "view_check",
 )
 """Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
 

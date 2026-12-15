@@ -103,6 +103,9 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 ### WP8. Popularity lists and baseline draw (G-4, G-5)
 This package depends on D-1, which is signed off in two steps ([d1-popularity-proposal.md](d1-popularity-proposal.md)). Building it needs step 1 (the method). Running the baseline draw needs step 2 (the lists and the boundary rule, decided on the trial cut). Everything else in M1 can be built and accepted without D-1.
 - **View counts.** `verimu catalog ingest views` reads the YouTube video ids from the `video_url` column of the source snapshot, fetches their view counts through the YouTube Data API (about 1,100 requests), and stores them as one dated `video_views` snapshot (popularity only). It needs a YouTube Data API key in `.env`. Part 1 of the trial cut reports the counts per decade.
+- **Other uploads and checks.** `verimu catalog views sample|search|checks` (design §14.1): a 500-song pre-1990 sample whose other uploads are searched about 95 songs a day, and band 5 upload-count checks for curators (1950s to 1980s) with an agreement metric on the home page.
+- **Popularity table (for production use).** The `segment` step writes `popularity` rows, one per recording per run: song (the recording group of design §14.1), total views, list score, popular by views, popular by lists, segment, and the snapshots used. It is append-only, and the newest run is the current answer. Popularity is added to the catalog export (design §15) and to a public view, so other packages read it from there and never from the raw snapshots.
+- **Monthly refresh of view counts.** `verimu catalog ingest views --refresh` re-reads the counts of every known video, both the linked ones and the uploads already found by search, as a new dated snapshot: 1 quota unit per 50 videos, about 1,500 units a month. Searching (100 units a song) is done once per song and is not repeated. The refresh keeps stored counts within the YouTube API terms (about 30 days); the Release permissions review confirms which data may be kept longer (video ids, our derived popularity).
 - **Template.** A spreadsheet template for lists, one row per entry: list, publisher, kind, date, title, film, year.
 - **Ingest.** `verimu catalog ingest lists` reads the template. Each list becomes a snapshot.
 - **Match.** `verimu catalog lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
@@ -145,6 +148,7 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 - Source credentials are read-only and separate from the catalog credentials.
 - Backups: nightly `pg_dump` kept for 30 days, plus a weekly off-server copy.
 - A short runbook: first ingest, freeze, seed, lists, draw.
+- **Carry the popularity data over from the trial.** `verimu catalog export popularity` writes the `youtube_views` and `youtube_search` snapshots of the trial catalog to a file, each record keyed by the source song key (the trial's recording ids mean nothing on the server), with their original dates and adapter versions. `verimu catalog import popularity` loads them on the server as snapshots of the same sources, recording where they came from. The search quota already spent is then not spent again. Until this has run, the trial container is kept.
 
 ### WP11. Audio benchmark on the Mac Mini (optional, early M4 work)
 - Pick 20 representative songs: different decades, solo and duet, and heavy and light orchestration.

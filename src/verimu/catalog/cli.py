@@ -9,7 +9,7 @@ import typer
 import yaml
 
 from verimu.catalog import db, stages
-from verimu.catalog.adapters import pg_source, survey
+from verimu.catalog.adapters import pg_source, survey, youtube_views
 from verimu.catalog.config import get_settings
 from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
 from verimu.catalog.registry import parameters, sources
@@ -29,6 +29,9 @@ snapshot_app = typer.Typer(no_args_is_help=True, help="Snapshots and the frozen 
 app.add_typer(survey_app, name="survey")
 app.add_typer(ingest_app, name="ingest")
 app.add_typer(snapshot_app, name="snapshot")
+views_app = typer.Typer(no_args_is_help=True,
+                        help="Upload search and upload-count checks (design \u00a714.1).")
+app.add_typer(views_app, name="views")
 curator_app = typer.Typer(no_args_is_help=True, help="Curator accounts (design \u00a711.4).")
 app.add_typer(curator_app, name="curator")
 
@@ -222,6 +225,118 @@ def ingest_lyrics(
             count = report[problem]["count"]
             if count:
                 typer.secho(f"  {problem}: {count}", fg=typer.colors.YELLOW)
+
+
+@ingest_app.command("views")
+def ingest_views(
+    column: Annotated[str, typer.Option(help="Source column holding the video link.")]
+    = "video_url",
+) -> None:
+    """Snapshot the view counts of the videos linked in the frozen source snapshot."""
+    key = get_settings().youtube_api_key
+    if not key:
+        _fail("VERIMU_YOUTUBE_API_KEY is not set.")
+
+    def progress(done: int, total: int) -> None:
+        if done % 100 == 0 or done == total:
+            typer.echo(f"  {done}/{total} requests")
+
+    try:
+        summary, report = stages.ingest_views(_app_engine(), youtube_views.api_fetcher(key),
+                                              column, progress)
+    except (stages.StageError, youtube_views.ViewsError) as e:
+        _fail(str(e))
+    typer.echo(f"Snapshot {summary.id} of {summary.source}: {report['videos']} videos, "
+               f"{report['available']} available, {report['unavailable']} unavailable "
+               f"({report['api_requests']} API requests).")
+    if report["unparsed_links"]:
+        typer.secho(f"  links not recognised as YouTube videos: {report['unparsed_links']}",
+                    fg=typer.colors.YELLOW)
+
+
+@views_app.command("sample")
+def views_sample(
+    size: Annotated[int, typer.Option(help="Number of songs.")] = 500,
+    seed: Annotated[int, typer.Option(help="Random seed, recorded with the sample.")] = 20261215,
+) -> None:
+    """Draw the pre-1990 songs whose other uploads are searched. Drawn once."""
+    try:
+        sample = stages.views_sample(_app_engine(), size, seed)
+    except stages.StageError as e:
+        _fail(str(e))
+    by: dict[str, int] = {}
+    for e in sample:
+        by[e["decade"]] = by.get(e["decade"], 0) + 1
+    typer.echo(f"Sample of {len(sample)} songs: " + ", ".join(f"{d} {n}" for d, n in
+                                                            sorted(by.items())))
+
+
+@views_app.command("search")
+def views_search(
+    limit: Annotated[int, typer.Option(help="Songs to search in this run (101 units each; "
+                                            "the free quota is 10,000 units a day).")] = 95,
+) -> None:
+    """Search other uploads for sampled songs not yet searched. Run it once a day."""
+    key = get_settings().youtube_api_key
+    if not key:
+        _fail("VERIMU_YOUTUBE_API_KEY is not set.")
+    try:
+        report = stages.views_search(_app_engine(), youtube_views.api_searcher(key),
+                                     youtube_views.api_fetcher(key), limit)
+    except (stages.StageError, youtube_views.ViewsError) as e:
+        _fail(str(e))
+    typer.echo(f"Searched {report['searched']} songs (about {report['quota_units']} quota "
+               f"units); {report['remaining']} left in the sample.")
+    if report["stopped_by_quota"]:
+        typer.secho("Stopped: today's quota is used up. Run again tomorrow.",
+                    fg=typer.colors.YELLOW)
+
+
+@views_app.command("checks")
+def views_checks(
+    count: Annotated[int, typer.Option(help="Check items to create.")] = 100,
+) -> None:
+    """Create upload-count check items for curators (1950s to 1980s, band 5)."""
+    try:
+        n = stages.views_checks(_app_engine(), count)
+    except stages.StageError as e:
+        _fail(str(e))
+    typer.echo(f"Created {n} upload-count check items.")
+
+
+@app.command("segment")
+def segment(
+    trial: Annotated[bool, typer.Option("--trial", help="Report only; change nothing.")]
+    = False,
+    out: Annotated[Path, typer.Option(help="Folder for the trial's CSV files.")]
+    = Path("reports/popularity-trial"),
+    column: Annotated[str, typer.Option(help="Source column holding the video link.")]
+    = "video_url",
+) -> None:
+    """Popular / long-tail cut (design §14.1). Only the trial (part 1, views) exists yet."""
+    if not trial:
+        _fail("Only `segment --trial` is available: the cut itself needs the lists and the "
+              "boundary rule approved (D-1 step 2).")
+    try:
+        report = stages.segment_trial(_app_engine(), out, column)
+    except stages.StageError as e:
+        _fail(str(e))
+    typer.echo(f"{report['recordings']} recordings form {report['songs']} songs "
+               f"({report['songs_with_several_recordings']} with several recordings).")
+    v = report["videos"]
+    typer.echo(f"Videos: {v['credited']} credited, {v['medley']} medleys, {v['unavailable']} "
+               f"unavailable, {v['shared_between_songs']} shared between different songs.")
+    typer.echo(f"Links: {v['links_to_a_different_song']} name a different song (not credited), "
+               f"{v['accepted_by_lyrics']} accepted because the video names a lyric.")
+    g = report["grouping"]
+    typer.echo(f"Near-identical titles: {g['near_title_pairs']} pairs, "
+               f"{g['joined_by_near_title']} joins.")
+    cols = ["songs", "with view signal", "1M or more", "100k to 1M", "under 100k",
+            "popular by views %"]
+    typer.echo(f"{'decade':<8}" + "".join(f"{c:>18}" for c in cols))
+    for row in report["per_decade"]:
+        typer.echo(f"{row['decade']:<8}" + "".join(f"{row[c]:>18}" for c in cols))
+    typer.echo(f"Popular by views: {report['popular_by_views']} songs. Files in {out}/.")
 
 
 @snapshot_app.command("freeze")

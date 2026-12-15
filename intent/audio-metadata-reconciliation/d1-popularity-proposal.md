@@ -1,5 +1,5 @@
 # Proposal: popularity signal (D-1) and P-08
-Author: Manoj Saxena. Status: proposed, for product owner sign-off. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
+Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) pending the trial cut. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
 Related: [design.md](design.md) §14.1 and D-1; [spec.md](spec.md) P-08 and open question 2.
 
 ## 1. The decision asked for
@@ -19,7 +19,7 @@ Each signal covers where the other is weak: lists for the decades before 1990, v
 ## 3. Proposed method
 **What "same song" means (product owner, 2026-12-14).** Popularity belongs to the song, not to one recording of it. An original, its remixes and covers, and its happy and sad or male and female versions are all the same song.
 - **Same song:** the same title and the same lyrics. Composer, singers and release year are **not** considered: songs are often re-recorded or re-orchestrated later by a different composer.
-- **Same title:** equal title comparison keys (§6 of the design).
+- **Same title:** equal title comparison keys, or near-identical ones: token-sort similarity of at least **90** (product owner, 2026-12-15), so spelling variants such as *…Hasin Raat…* and *…Hasi Raat…* are one title. The lyrics must still match. Each title is compared with the titles sharing one of its two rarest words.
 - **Same lyrics, with tolerance:** the lyrics comparison keys score at least **85** on token-set similarity (rapidfuzz), compared within one script (Roman with Roman, otherwise Devanagari with Devanagari). Token-set similarity also accepts lyrics wholly contained in the other's, such as a remix that uses only the chorus, or a source text missing a verse.
 - **Songs without lyrics are never grouped:** a recording with no lyrics in either script stands alone. It keeps its own view and list signals.
 - **Traditional texts** (for example *Hanuman Chalisa*, *Vande Mataram*) are one song each, however many tunes they were recorded to.
@@ -31,9 +31,22 @@ Each signal covers where the other is weak: lists for the decades before 1990, v
    - **Source:** the YouTube video linked to each song in the source database (`video_url`): 56,821 songs, 55,090 distinct videos, about 81 % of the collection (2026-12-14). Counts are read through the YouTube Data API.
    - **Snapshot:** the counts are taken once, dated and frozen as a source snapshot, like every other source, so the cut can be reproduced. Later refreshes are new snapshots.
    - **Threshold:** a song whose recordings have **at least 1,000,000 views** in total is popular by views.
-   - **Several uploads and recordings:** a song's count is the sum over the uploads of all its recordings, including remixes and covers. The trial starts from the linked videos. Searching for other uploads costs about 100 times more API quota per song, so it is done only where it can change the outcome: songs between 100,000 and 1,000,000 views that no list makes popular. A found upload counts toward a song when its title contains the song's title and either names the film or album, or no other song in the catalog has that title.
+   - **Several uploads and recordings:** a song's count is the sum over the uploads of all its recordings, including remixes and covers, fan or official. The trial starts from the linked videos and adds uploads found by search (see *Other uploads* above).
+   - **Links to a different song are not credited** (product owner, 2026-12-15). Some linked videos are another song (the 2018 *Lag Ja Gale* links to "Kesariya Jugni"). A link counts only if the video title matches the song title (its first word, or half of its first four words), or the video's own name for the song appears in the song's lyrics or title: video titles often use a hook word ("Gerua" for *Rang De Tu Mohe Gerua*) or, for a title track, the film's name. The video's name for the song is the first part of its title that is not the film name or generic words such as "full video song".
    - **Medleys are excluded** (product manager, 2026-12-14): a medley's views count toward none of its songs. A video whose title or description marks it as a medley, mashup or jukebox is not credited.
    - **Shared videos:** 3,327 songs share their linked video with another song. If all the songs sharing a video are the same song, the video counts once for it. Otherwise, typically a full-album upload, it counts for none of them.
+**Other uploads, found by search (product owner, 2026-12-15).** Fan uploads count as much as official ones: for older songs most uploads are by fans. The source links one video per song, often not its most-watched, so other uploads are found with the YouTube search API.
+- **Matching a found upload:** the song's title must appear in the video title nearly letter for letter (partial similarity at least 90; a video title shorter than the song title must match it whole), **and** the video title or description names the film or album, a singer or the composer, or the title has three or more words and no other song in the catalog has it. Search results are mostly other songs, so the looser checks used for the source's own links do not apply. Medleys, mashups and jukeboxes (in either script) never count. Each video counts once per song.
+- **Cost:** a search costs 100 quota units and the free quota is 10,000 units a day, so about 95 songs a day.
+- **Sample first:** 500 songs from before 1990 that the linked videos do not make popular, drawn with a recorded seed in proportion to each decade (1930s 14, 1940s 81, 1950s 126, 1960s 87, 1970s 91, 1980s 101). They are searched about 95 a day, cycling through the decades. The trial reports, per decade, how many now reach 1,000,000 views. If enough do, the product owner applies for a larger quota to search every pre-1990 song; that application includes YouTube's compliance review, which will ask how long view counts are stored (the API terms allow 30 days without refresh).
+- **Commands:** `verimu catalog views sample`, `verimu catalog views search --limit 95` (once a day; stops cleanly when the quota is used up), `verimu catalog segment --trial`.
+
+**Curator upload-count checks (product owner, 2026-12-15).** Curators check the automated count for songs from the 1950s to the 1980s, where it is least reliable.
+- `verimu catalog views checks --count 100` creates band 5 items (FR-48, "all other queue items") for searched sample songs, spread evenly over the four decades. Each shows the uploads the pipeline counted, with links, and a YouTube search link.
+- The curator searches YouTube for the song and chooses: **the count is about right**, **enter the count I found** (total views and the links of the uploads counted), or **cannot tell**. The first two need evidence, as every decision does; "cannot tell" needs none. Results are stored in `view_check` (append-only) with the decision.
+- **The metric:** the share of checked songs where the pipeline and the curator agree on popular / not popular (1,000,000 views), overall and per decade, and the median ratio of the curator's count to the pipeline's. It is shown on the curator app's home page and in the trial report, and tells whether the automated count can be trusted for these decades.
+- **Curator time:** about 5 minutes a check, so 100 checks take about 8 hours: two weeks of the 4-hour weekly budget. They wait behind bands 1 to 4.
+
 2. **List signal.**
    - **Lists:** nostalgia anthologies and radio programme lists (§4 and §5).
    - **Score:** the number of distinct lists a recording appears on, unweighted.
@@ -107,6 +120,12 @@ The trial uses the seeded catalog and the `video_url` links. It changes nothing 
 - songs at or above 1,000,000 views, and the distribution below it (100,000 to 1,000,000; under 100,000);
 - the share of each decade that is popular by views alone.
 
+**Part 1 results (trial catalog, 2026-12-15; views snapshot of 2026-12-14):**
+- 55,090 linked videos: 54,126 available, 964 removed or private; 77 medleys; 1,303 shared between different songs; 1,382 links to a different song not credited (2,167 more accepted because the video names a lyric).
+- 69,940 recordings form 69,291 songs (573 with several recordings; 22 joined by near-identical titles).
+- Popular by views: 8,702 songs (12.6 %): under 1 % before the 1960s, 4 % in the 1960s, 8 % in the 1970s, 10 % in the 1980s, 16–18 % in the 1990s and 2000s, 24 % in the 2010s, 42 % in the 2020s.
+- **Old songs are under-counted.** The source mostly links classics to small fan channels (*Lag Ja Gale*, Woh Kaun Thi, 1964: 3,694 views), not to the labels' uploads. Finding those uploads needs searches at 100 quota units each, 100 a day on the free quota: too few for the about 22,000 pre-1990 songs under 100,000 views. Decided (product owner, 2026-12-15): fan uploads count; other uploads are searched for a 500-song sample first, and curators check the counts for the 1950s to the 1980s (§3).
+
 **Part 2, lists (after the lists are collected):** for each decade,
 - how many recordings each list matched, and how many entries matched nothing or were ambiguous;
 - how many recordings are on 0, 1, 2, 3 and more lists;
@@ -135,12 +154,12 @@ The quality report names the lists and the view snapshot used, shows per decade 
 **Permissions.** The YouTube API terms limit how long API data such as view counts may be stored. Permissions are deferred to the Release gate (NFR-06), so this does not block the trial, but it is added to the permissions review.
 
 ## 8. Sign-off
-**Step 1: method (now)**
-- [ ] Two popularity signals: online view counts and curated lists (§2).
-- [ ] Same song: same title and same lyrics (token-set similarity at least 85), composer, singer and year not considered; songs without lyrics not grouped; traditional texts one song each (§3).
-- [ ] Views: summed over all uploads of all recordings of a song, medleys excluded, dated snapshot, popular at 1,000,000 views or more (§3).
-- [ ] Lists: nostalgia anthologies and radio programme lists, a list is one editorial selection (§4), per-decade cut at P-08 = 10 % by list score.
-- [ ] Combined: popular if either signal says so (option 2); a missing signal never penalises a song.
+**Step 1: method. Signed off by the product owner, 2026-12-14.**
+- [x] Two popularity signals: online view counts and curated lists (§2).
+- [x] Same song: same title and same lyrics (token-set similarity at least 85), composer, singer and year not considered; songs without lyrics not grouped; traditional texts one song each (§3).
+- [x] Views: summed over all uploads of all recordings of a song, medleys excluded, dated snapshot, popular at 1,000,000 views or more (§3).
+- [x] Lists: nostalgia anthologies and radio programme lists, a list is one editorial selection (§4), per-decade cut at P-08 = 10 % by list score.
+- [x] Combined: popular if either signal says so (option 2); a missing signal never penalises a song.
 
 **Step 2: lists and boundary (after the trial cut)**
 - [ ] The final set of lists (§5).

@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     """Signs the curator app's session cookie (design §11.4). Keep it secret; changing it
     logs everyone out."""
 
+    youtube_api_key: str | None = None
+    """YouTube Data API key, public data only (design §14.1). Keep it secret."""
+
     mapping_path: Path = Path("config/source_mapping.yaml")
     """Column-to-field mapping for the source database (design §4, G-7)."""
 

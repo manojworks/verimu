@@ -18,7 +18,7 @@ from sqlalchemy import Connection, Engine, select
 from starlette.middleware.sessions import SessionMiddleware
 
 from verimu.catalog.model.tables import source_record
-from verimu.catalog.review import auth, queue, timelog, view
+from verimu.catalog.review import auth, queue, timelog, view, viewcheck
 from verimu.catalog.review.decisions import (
     ACTIONS,
     Credits,
@@ -139,7 +139,9 @@ def create_app(engine: Engine, session_secret: str,
             for it in items:
                 rid = (it.target or {}).get("entity_id")
                 rows.append((it, song_line(conn, int(rid)) if rid else None))
+            checks = viewcheck.metrics(conn)
             return page(request, conn, "home.html", cur, counts=queue.open_counts(conn),
+                        view_checks=checks if checks.checked or checks.open else None,
                         rows=rows, filters=f, query=urlencode(f.as_query()),
                         frozen=view.frozen_exists(conn),
                         recordings=view.count_recordings(conn))
@@ -188,6 +190,15 @@ def create_app(engine: Engine, session_secret: str,
             "decidable": target.get("entity_type") == "recording" and fld in RECORDING_FIELDS,
         }
 
+    def view_check_context(conn: Connection, item) -> dict[str, Any]:
+        rid = int(item.target["entity_id"])
+        song = song_line(conn, rid)
+        singers = view.current_value(conn, "recording", rid, "singers")
+        return {"item": item, "rid": rid, "song": song,
+                "automated": item.target.get("automated", {"views": 0, "uploads": []}),
+                "singers": view.display(conn, "singers", singers.value) if singers else "",
+                "query": " ".join(x for x in (song.title, song.album) if x)}
+
     @app.get("/items/{item_id}", response_class=HTMLResponse)
     def item_page(request: Request, item_id: int):
         with engine.begin() as conn:
@@ -199,6 +210,10 @@ def create_app(engine: Engine, session_secret: str,
                 return page(request, conn, "message.html", cur, 404,
                             message="No such review item.")
             timer = timelog.open_timer(conn, item_id, cur.id) if item.state == "open" else None
+            if item.kind == "view_check":
+                return page(request, conn, "view_check.html", cur, timer=timer, error=None,
+                            form={}, query_string=request.url.query,
+                            **view_check_context(conn, item))
             ctx = item_context(conn, item, cur)
             return page(request, conn, "item.html", cur, timer=timer, error=None, form={},
                         choices={}, query=request.url.query,
@@ -231,6 +246,20 @@ def create_app(engine: Engine, session_secret: str,
                             message="No such review item.")
             conn.commit()  # end the read transaction; the decision gets its own
             error, choices = None, {}
+            if item.kind == "view_check":
+                try:
+                    with conn.begin():
+                        evidence = Evidence(form.get("evidence_kind") or "none",
+                                            form.get("citation", ""), "",
+                                            form.get("justification", ""))
+                        viewcheck.decide_views(conn, item_id, cur.id, form.get("action", ""),
+                                               evidence, form.get("views", ""),
+                                               form.get("uploads", ""), timer)
+                except DecisionError as e:
+                    return page(request, conn, "view_check.html", cur, 422, timer=timer,
+                                error=str(e), form=form, query_string=query,
+                                **view_check_context(conn, item))
+                return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
             try:
                 with conn.begin():
                     action = form.get("action", "")

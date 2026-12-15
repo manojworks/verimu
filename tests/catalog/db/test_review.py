@@ -488,3 +488,64 @@ def test_mark_unknown_through_the_form_needs_no_citation(client, engine, curator
     r = client.post(f"/items/{raise_(engine, curator_id, 's2', 'categories')}/decide",
                     data={"action": "reject", "evidence_kind": "citation", "citation": ""})
     assert r.status_code == 422 and "citation needs" in r.text
+
+
+def view_check_item(engine, song_id: str, views: int, decade: str = "1960s") -> int:
+    from verimu.catalog.model.tables import review_item
+
+    with engine.begin() as conn:
+        uploads = [{"video": "AAAAAAAAAA1", "views": views, "channel": "fan",
+                    "title": "Lag Ja Gale - Woh Kaun Thi",
+                    "how": "found by search: names the film or album"}]
+        return conn.execute(insert(review_item).values(
+            kind="view_check", band=5, is_core=False, created_by_curator=None,
+            created_by_run=conn.execute(text("SELECT max(id) FROM pipeline_run")).scalar_one(),
+            target={"entity_type": "recording", "entity_id": rec(conn, song_id),
+                    "check": "views", "decade": decade,
+                    "automated": {"views": views, "uploads": uploads}},
+        ).returning(review_item.c.id)).scalar_one()
+
+
+def test_upload_count_checks(client, engine):
+    from verimu.catalog.model.tables import view_check
+    from verimu.catalog.review import viewcheck
+
+    assert viewcheck.parse_views("2.5M") == 2_500_000
+    assert viewcheck.parse_views("25 lakh") == 2_500_000
+    assert viewcheck.parse_views("1,234,567") == 1_234_567
+
+    a = view_check_item(engine, "s1", 3_694)
+    page = client.get(f"/items/{a}")
+    assert page.status_code == 200 and "3,694" in page.text and "Search" in page.text
+    assert "Upload count" in client.get("/?kind=view_check").text
+
+    bad = client.post(f"/items/{a}/decide", data={"action": "enter", "views": "4.5M",
+                                                  "evidence_kind": "citation",
+                                                  "citation": "YouTube search"})
+    assert bad.status_code == 422 and "links" in bad.text
+    ok = client.post(f"/items/{a}/decide", follow_redirects=False, data={
+        "action": "enter", "views": "4.5M", "evidence_kind": "citation",
+        "citation": "YouTube search",
+        "uploads": "https://www.youtube.com/watch?v=abc\nhttps://youtu.be/def"})
+    assert ok.status_code == 303, ok.text
+
+    b = view_check_item(engine, "s2", 2_000_000, "1950s")
+    assert client.post(f"/items/{b}/decide", follow_redirects=False, data={
+        "action": "accept", "evidence_kind": "citation",
+        "citation": "YouTube search"}).status_code == 303
+    c = view_check_item(engine, "s3", 10)
+    assert client.post(f"/items/{c}/decide", follow_redirects=False, data={
+        "action": "unknown", "evidence_kind": "citation", "citation": ""}).status_code == 303
+
+    with engine.connect() as conn:
+        rows = {r.review_item_id: r for r in conn.execute(select(view_check))}
+        m = viewcheck.metrics(conn)
+    assert rows[a].verdict == "corrected" and rows[a].curator_views == 4_500_000
+    assert rows[a].automated_views == 3_694 and len(rows[a].curator_uploads) == 2
+    assert rows[b].verdict == "confirmed" and rows[c].verdict == "unknown"
+    # a: pipeline says not popular, curator says popular; b: both popular
+    assert (m.checked, m.confirmed, m.corrected, m.unknown, m.agree_popular) == (3, 1, 1, 1, 1)
+    assert m.agreement == 0.5 and round(m.median_ratio) == round(4_500_000 / 3_694)
+    assert m.by_decade["1960s"] == {"checked": 2, "agree": 0, "judged": 1}
+    home = client.get("/").text
+    assert "Upload-count checks" in home and "50 %" in home

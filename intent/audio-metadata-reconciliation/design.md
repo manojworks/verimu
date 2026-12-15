@@ -676,7 +676,7 @@ A song is **popular if either signal says so** (option 2). A missing signal neve
 
 **What "same song" means (product owner, 2026-12-14).** Popularity belongs to the song, not to one recording of it. An original, its remixes and covers, and its happy and sad or male and female versions are all the same song.
 - **Same song:** the same title and the same lyrics. Composer, singers and release year are **not** considered: songs are often re-recorded or re-orchestrated later by a different composer.
-- **Same title:** equal title comparison keys (§6).
+- **Same title:** equal title comparison keys, or near-identical ones: token-sort similarity of at least **90** (product owner, 2026-12-15), so spelling variants such as *…Hasin Raat…* and *…Hasi Raat…* are one title. The lyrics must still match. Each title is compared with the titles sharing one of its two rarest words.
 - **Same lyrics, with tolerance:** the lyrics comparison keys score at least **85** on token-set similarity (rapidfuzz), compared within one script (Roman with Roman, otherwise Devanagari with Devanagari). Token-set similarity also accepts lyrics wholly contained in the other's, such as a remix that uses only the chorus, or a source text missing a verse.
 - **Songs without lyrics are never grouped:** a recording with no lyrics in either script stands alone. It keeps its own view and list signals.
 - **Traditional texts** (for example *Hanuman Chalisa*, *Vande Mataram*) are one song each, however many tunes they were recorded to.
@@ -688,9 +688,28 @@ A song is **popular if either signal says so** (option 2). A missing signal neve
 - **Source:** the YouTube video linked in the source database's `video_url` (81 % of songs, 55,090 distinct videos). Counts come from the YouTube Data API.
 - **Snapshot:** the counts are ingested by a `video_views` adapter as one dated source snapshot, frozen like the others. The registry note is **popularity only**.
 - **Threshold:** a song is popular by views when its recordings have at least 1,000,000 views in total.
-- **Several uploads and recordings:** a song's count is the sum over the uploads of all its recordings, including remixes and covers. Extra uploads are looked up only for songs between 100,000 and 1,000,000 views that the lists do not make popular, because a search costs about 100 times the API quota of a count. A found upload counts when its title contains the song's title and names the film or album, or no other song has that title.
+- **Several uploads and recordings:** a song's count is the sum over the uploads of all its recordings, including remixes and covers, fan or official: the linked videos plus uploads found by search (see *Other uploads* below).
+- **Links to a different song are not credited** (product owner, 2026-12-15). Some linked videos are another song (the 2018 *Lag Ja Gale* links to "Kesariya Jugni"). A link counts only if the video title matches the song title (its first word, or half of its first four words), or the video's own name for the song appears in the song's lyrics or title: video titles often use a hook word ("Gerua" for *Rang De Tu Mohe Gerua*) or, for a title track, the film's name. The video's name for the song is the first part of its title that is not the film name or generic words such as "full video song".
 - **Medleys** (and mashups and jukeboxes) are excluded: their views count toward none of their songs.
 - **Shared videos:** a video linked to several recordings counts once if they are all the same song; otherwise (typically a full-album upload; 3,327 songs share a video) it counts for none.
+
+**Other uploads, found by search (product owner, 2026-12-15).** Fan uploads count as much as official ones: for older songs most uploads are by fans. The source links one video per song, often not its most-watched, so other uploads are found with the YouTube search API.
+- **Matching a found upload:** the song's title must appear in the video title nearly letter for letter (partial similarity at least 90; a video title shorter than the song title must match it whole), **and** the video title or description names the film or album, a singer or the composer, or the title has three or more words and no other song in the catalog has it. Search results are mostly other songs, so the looser checks used for the source's own links do not apply. Medleys, mashups and jukeboxes (in either script) never count. Each video counts once per song.
+- **Cost:** a search costs 100 quota units and the free quota is 10,000 units a day, so about 95 songs a day.
+- **Sample first:** 500 songs from before 1990 that the linked videos do not make popular, drawn with a recorded seed in proportion to each decade (1930s 14, 1940s 81, 1950s 126, 1960s 87, 1970s 91, 1980s 101). They are searched about 95 a day, cycling through the decades. The trial reports, per decade, how many now reach 1,000,000 views. If enough do, the product owner applies for a larger quota to search every pre-1990 song; that application includes YouTube's compliance review, which will ask how long view counts are stored (the API terms allow 30 days without refresh).
+- **Commands:** `verimu catalog views sample`, `verimu catalog views search --limit 95` (once a day; stops cleanly when the quota is used up), `verimu catalog segment --trial`.
+
+**Keeping the results (product owner, 2026-12-15).** Popularity is meant for production use beyond this increment.
+- The raw data are source snapshots (`youtube_views`, `youtube_search`): append-only and dated.
+- The answer is a `popularity` table written by the `segment` step, one row per recording per run, which goes into the catalog export and a public view.
+- The counts are refreshed monthly through the cheap count call; searches are not repeated.
+- Snapshots taken on the trial catalog are exported, keyed by source song key, and imported on the catalog server (plan-m1.md WP8 and WP10).
+
+**Curator upload-count checks (product owner, 2026-12-15).** Curators check the automated count for songs from the 1950s to the 1980s, where it is least reliable.
+- `verimu catalog views checks --count 100` creates band 5 items (FR-48, "all other queue items") for searched sample songs, spread evenly over the four decades. Each shows the uploads the pipeline counted, with links, and a YouTube search link.
+- The curator searches YouTube for the song and chooses: **the count is about right**, **enter the count I found** (total views and the links of the uploads counted), or **cannot tell**. The first two need evidence, as every decision does; "cannot tell" needs none. Results are stored in `view_check` (append-only) with the decision.
+- **The metric:** the share of checked songs where the pipeline and the curator agree on popular / not popular (1,000,000 views), overall and per decade, and the median ratio of the curator's count to the pipeline's. It is shown on the curator app's home page and in the trial report, and tells whether the automated count can be trusted for these decades.
+- **Curator time:** about 5 minutes a check, so 100 checks take about 8 hours: two weeks of the 4-hour weekly budget. They wait behind bands 1 to 4.
 
 **1. Choose the lists.** The product owner has chosen two kinds of list, because they reflect what the target users grew up with (mainly 1980s–2000s songs, plus the 1950s–70s classics heard at home and on radio):
 - **nostalgia anthologies:** the song sets preloaded on retro music players, and box sets aimed at this age group;

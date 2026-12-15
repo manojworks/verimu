@@ -65,6 +65,9 @@ def populate(conn, sql) -> dict[str, int]:
               "VALUES ('recording', 'songs:1', :e, :r)", e=ids["recording"], r=ids["run"])
     sql(conn, "INSERT INTO comparison_key (field_value_id, key_version, key) "
               "VALUES (:v, 'keys-1', 'ek pyar')", v=ids["value"])
+    sql(conn, "INSERT INTO view_check (review_item_id, recording_id, automated_views, "
+              "automated_uploads, verdict, decision_id) VALUES (:i, :e, 5, '[]', 'confirmed', :d)",
+        i=ids["item"], e=ids["recording"], d=ids["decision"])
     return ids
 
 

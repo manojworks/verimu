@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Upload count · {{ song.title }}{% endblock %}
+{% block body %}
+<section class="item-head">
+  <p class="meta">Item {{ item.id }} · band {{ item.band }} · upload-count check</p>
+  <h1><a href="/songs/{{ rid }}">{{ song.title or '(no Roman title)' }}</a>
+      <span class="deva">{{ song.title_devanagari }}</span></h1>
+  <p class="meta">{{ song.album }}{% if song.year %} · {{ song.year }}{% endif %}
+    {% if singers %} · {{ singers }}{% endif %}</p>
+  <h2>How many YouTube views does this song have, across all its uploads?</h2>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<div class="cols">
+<section class="evidence-panel">
+  <p>The pipeline counted <b>{{ "{:,}".format(automated.views) }}</b> views
+    ({{ 'popular' if automated.views >= 1000000 else 'not popular' }}: the threshold is
+    1,000,000) from {{ automated.uploads | length }} upload{{ '' if automated.uploads | length == 1 else 's' }}:</p>
+  {% if automated.uploads %}
+  <table class="list"><tr><th>Views</th><th>Video</th><th>Channel</th><th>Why counted</th></tr>
+    {% for u in automated.uploads %}<tr><td>{{ "{:,}".format(u.views) }}</td>
+      <td><a href="https://www.youtube.com/watch?v={{ u.video }}" target="_blank"
+             rel="noopener">{{ u.title }}</a></td><td>{{ u.channel or '' }}</td>
+      <td class="meta">{{ u.how }}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="hint">No upload was found for this song.</p>{% endif %}
+  <p><a class="button" target="_blank" rel="noopener"
+        href="https://www.youtube.com/results?search_query={{ query | urlencode }}">Search
+     YouTube for “{{ query }}”</a></p>
+  <div class="hint">
+    <p><b>What to do.</b> Search YouTube for this song, also by its film and its singers.
+    Count every upload of <b>this song</b>: official or fan uploads, other recordings of the
+    same song (remixes, covers, other versions) and uploads in either script.</p>
+    <p><b>Do not count:</b> medleys, mashups and jukeboxes; other songs with a similar title;
+    videos that are not the song (talks, lessons, reactions).</p>
+    <p>About 5 minutes is enough: look at the uploads with the most views, not every one.</p>
+  </div>
+</section>
+<section class="decide-panel">
+{% if item.state != 'open' %}
+  <p class="hint">This item is {{ item.state }}.</p>
+{% else %}
+<form method="post" action="/items/{{ item.id }}/decide" id="decide-form">
+  <input type="hidden" name="timer_id" value="{{ timer or '' }}" id="timer-id">
+  <input type="hidden" name="query" value="{{ query_string }}">
+  <fieldset class="actions"><legend>Result</legend>
+    {% for a, key, label in [('accept', 'a', 'The count is about right'),
+                             ('enter', 'e', 'Enter the count I found'),
+                             ('unknown', 'u', 'Cannot tell')] %}
+    <label><input type="radio" name="action" value="{{ a }}" data-key="{{ key }}"
+      {{ 'checked' if form.get('action') == a }}> {{ label }} <kbd>{{ key }}</kbd></label>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="value" data-for="enter"><legend>Your count</legend>
+    <label>Total views of the uploads you counted <input name="views" inputmode="numeric"
+      value="{{ form.get('views', '') }}" placeholder="e.g. 2500000, 2.5M or 25 lakh"></label>
+    <label>Their links, one per line
+      <textarea name="uploads" rows="5">{{ form.get('uploads', '') }}</textarea></label>
+  </fieldset>
+  <fieldset class="evidence"><legend>Evidence</legend>
+    <label><input type="radio" name="evidence_kind" value="citation"
+      {{ 'checked' if form.get('evidence_kind', 'citation') == 'citation' }}> Citation</label>
+    <label><input type="radio" name="evidence_kind" value="assertion"
+      {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion</label>
+    <label>Source <input name="citation" value="{{ form.get('citation', 'YouTube search') }}"></label>
+    <label>Justification (for an assertion)
+      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <p class="hint">“Cannot tell” needs no evidence.</p>
+  </fieldset>
+  <p><button class="primary">Save</button>
+     <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
+</form>
+{% endif %}
+</section>
+</div>
+{% endblock %}

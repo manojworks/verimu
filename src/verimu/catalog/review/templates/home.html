@@ -23,6 +23,23 @@ are frozen (FR-60).</p>
      Next item (n)</a>
      <span class="hint">{{ counts.values() | sum }} open item{{ '' if counts.values() | sum == 1 else 's' }}</span></p>
 </section>
+{% if view_checks %}
+<section class="metric">
+  <h2>Upload-count checks (1950s–1980s)</h2>
+  <p>{{ view_checks.checked }} checked, {{ view_checks.open }} open
+    · <a href="/?kind=view_check">check uploads</a></p>
+  {% if view_checks.agreement is not none %}
+  <p>Pipeline and curators agree on popular / not popular (1,000,000 views) for
+    <b>{{ (100 * view_checks.agreement) | round(0) | int }} %</b> of
+    {{ view_checks.confirmed + view_checks.corrected }} songs
+    ({{ view_checks.confirmed }} confirmed, {{ view_checks.corrected }} corrected{% if view_checks.median_ratio %};
+    corrected counts are {{ view_checks.median_ratio | round(1) }}× the pipeline's, median{% endif %}).</p>
+  <table class="list"><tr><th>Decade</th><th>Checked</th><th>Agree</th></tr>
+    {% for d, x in view_checks.by_decade.items() %}<tr><td>{{ d }}</td><td>{{ x.checked }}</td>
+      <td>{{ x.agree }} of {{ x.judged }}</td></tr>{% endfor %}</table>
+  {% endif %}
+</section>
+{% endif %}
 <section>
   <form class="filters" method="get" action="/">
     <label>Band <select name="band"><option value="">any</option>
@@ -33,7 +50,7 @@ are frozen (FR-60).</p>
         {{ 'selected' if filters.field == name }}>{{ spec.label }}</option>{% endfor %}
     </select></label>
     <label>Kind <select name="kind"><option value="">any</option>
-      {% for k in ['curator_raised', 'conflict', 'single_source', 'lyrics_check', 'baseline',
+      {% for k in ['curator_raised', 'view_check', 'conflict', 'single_source', 'lyrics_check', 'baseline',
                    'audit', 'person_merge', 'record_merge'] %}
         <option {{ 'selected' if filters.kind == k }}>{{ k }}</option>{% endfor %}
     </select></label>
@@ -50,7 +67,7 @@ are frozen (FR-60).</p>
     <tr><th>Band</th><th>Kind</th><th>Field</th><th>Song</th><th>Opened</th></tr>
     {% for it, s in rows %}
     <tr><td>{{ it.band }}</td><td>{{ it.kind }}</td>
-      <td>{{ fields[it.target.field].label if it.target.field in fields else it.target.field }}</td>
+      <td>{{ fields[it.target.field].label if it.target.field in fields else ('Upload count' if it.kind == 'view_check' else it.target.field or '') }}</td>
       <td><a href="/items/{{ it.id }}{{ '?' + query if query }}">{{ s.title if s else '' }}
         <span class="deva">{{ s.title_devanagari if s else '' }}</span></a></td>
       <td>{{ it.created_at.strftime('%Y-%m-%d') }}</td></tr>
