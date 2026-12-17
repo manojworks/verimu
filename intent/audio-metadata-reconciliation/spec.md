@@ -72,14 +72,15 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
 | **Release (milestone)** | The first time catalog data is made available to registered end users. This happens in Increment 2 at the earliest. "Release" is used only in this sense in this spec. |
 
 **Popular and long-tail songs.** Every quality figure is reported separately for these two segments.
-- **Popular** songs are the widely known ones (P-08). Popularity belongs to the work, so a popular remix makes its original popular. A work is popular with at least 1,000,000 online views across its recordings (medleys excluded), or in the top 10 % of their decade by how many curated lists they appear on. They tend to appear in many sources, are well documented, and errors in them are quickly noticed.
+- **Popular** songs are the widely known ones (P-08). Popularity belongs to the work, so a popular remix makes its original popular. A work is popular with at least 1,000,000 online views across its recordings (medleys excluded), or when it appears on at least two curated lists. They tend to appear in many sources, are well documented, and errors in them are quickly noticed.
 - **Long-tail** songs are all the others: lesser-known songs from smaller films, non-film albums and less-remembered artists. They usually have fewer and weaker sources, and errors are expected to cluster there.
 - **Why the split matters.** Popular songs dominate any single overall accuracy figure, so an overall figure can look good while long-tail data stays poor. The intent requires that unevenness to be visible.
-- **Where the signal comes from.** The popularity signal must come from outside the sources used for grading, so that it does not simply mirror data quality. Proposed, pending product owner sign-off (open question 2):
-  - Two signals: **online view counts** of the song's video, popular at 1,000,000 views or more, and the number of independent **curated lists** (nostalgia anthologies and radio programme lists) a song appears on, cut per decade.
+- **Where the signal comes from.** The popularity signal must come from outside the sources used for grading, so that it does not simply mirror data quality. Signed off by the product owner (2026-12-14 and 2026-12-17; open question 2):
+  - Two signals: **online view counts** of the song's video, popular at 1,000,000 views or more, and the number of independent **curated lists** (nostalgia anthologies and radio programme lists) a song appears on, popular on two or more.
   - A song is popular if either signal says so. A missing signal never penalises a song.
   - View counts are taken as one dated snapshot, so the cut can be reproduced.
   - Lists and view counts are used only for popularity. They are never sources for field values or for agreement.
+  - Lists are added as access to them is gained, and the segments are recomputed each time. Songs on exactly one list are kept on a watch list for later lists to confirm.
   - Details are in [design.md](design.md) §14.1.
 - **Songs with no signal** are long-tail.
 
@@ -323,7 +324,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 | P-05 | Confidence for provisionally applying a recording or album merge | 0.97 |
 | P-06 | Cohort audit error threshold that triggers full review | 2 % observed error in an audit round |
 | P-07 | Minimum audit sample per cohort per round | 30 values |
-| P-08 | Popular / long-tail cut | popular if at least 1,000,000 online views (dated snapshot), or in the top 10 % per decade by number of curated lists (nostalgia anthologies, radio programme lists); neither = long-tail (proposed, pending product owner sign-off after the trial cut) |
+| P-08 | Popular / long-tail cut | popular if at least 1,000,000 online views (dated snapshot), or on at least two curated lists (day 1: *Bhoole Bisre Geet*, *Chhaya Geet*, *Purani Filmon Ka Sangeet*, Binaca Geetmala 1954–1980; more as access is gained); neither = long-tail (product owner, 2026-12-17) |
 | P-09 | Share of reviewer decisions second-reviewed | 10 % |
 | P-10 | Baseline reference sample size | 400 records (200 popular, 200 long-tail) |
 | P-11 | Focus set size (FR-05) | about 10,000 recordings |
@@ -378,7 +379,7 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
    - coarser cohorts (for example, field × decade × popularity);
    - a smaller P-07;
    - a larger curator budget.
-2. **Popularity signal for P-08.** **Proposed resolution, pending product owner sign-off:** online view counts and curated lists, combined so that either signal makes a song popular, as defined in §2 and [design.md](design.md) §14.1. Still open: the product owner approves the final set of lists and the list boundary rule after the trial cut.
+2. **Popularity signal for P-08.** **Resolved** (product owner, 2026-12-14 and 2026-12-17): online view counts and curated lists, combined so that either signal makes a song popular, with a floor of two lists, as defined in §2 and [design.md](design.md) §14.1. Four radio lists are used on day 1. Still open: which further lists are added as access is gained (the product manager is negotiating it).
 3. **Intent open question 3 (limited availability).** Deferred to the Increment 2 spec; it does not affect Increment 1.
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
 5. **Widening the focus set.** When should the focus set grow beyond P-11, and by which rules (more popular songs, more long-tail, or a whole decade)? Decided by the product owner once measured review times (FR-66) show spare capacity.

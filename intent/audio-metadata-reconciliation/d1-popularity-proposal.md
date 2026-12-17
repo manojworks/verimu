@@ -1,5 +1,5 @@
 # Proposal: popularity signal (D-1) and P-08
-Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) pending the trial cut. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
+Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) signed off 2026-12-17. Version 6, 2026-12-17: four radio lists for day 1, a two-list floor, a single-list watch list, and lists added later as access is gained. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
 Related: [design.md](design.md) §14.1 and D-1; [spec.md](spec.md) P-08 and open question 2.
 
 ## 1. The decision asked for
@@ -50,7 +50,7 @@ Each signal covers where the other is weak: lists for the decades before 1990, v
 2. **List signal.**
    - **Lists:** nostalgia anthologies and radio programme lists (§4 and §5).
    - **Score:** the number of distinct lists a recording appears on, unweighted.
-   - **Cut:** within each decade (by release year), the top P-08 share (10 %) by list score is popular by lists, with the boundary rule decided on the trial (§6). A recording with unknown year is cut against the whole catalog.
+   - **Cut (step 2, 2026-12-17):** a song on two or more lists is popular by lists (§6, option A), whatever its decade. A song on exactly one list stays long-tail and goes on the single-list watch list (§6).
 3. **Combined (option 2):** a song is **popular** if it is popular by views **or** by lists, where a song is on a list if any of its recordings is. Every recording of a popular song is in the popular segment; only the original enters the focus set.
    - **No penalty for a missing signal:** a song with no video, or a shared one, can still be popular by lists, and a song on no list can still be popular by views.
    - **Long-tail:** a recording that neither signal makes popular.
@@ -106,6 +106,13 @@ These programmes have no single published playlist. Each programme's list is bui
 - Lists that name the film are preferred. Lists without film names create ambiguous matches, and those cost curator time (band 5).
 - Collecting the lists needs no curator time. A published list takes a few hours. A programme list built from episode pages (rows 5 to 8) takes longer, roughly a day or two each, depending on how many episodes are captured.
 
+**Decision for day 1 (product owner, 2026-12-17)**
+- **Used:** *Bhoole Bisre Geet* (row 5), *Chhaya Geet* (row 6), *Purani Filmon Ka Sangeet* (row 8) and the Binaca Geetmala year-end lists (row 4).
+- **Binaca Geetmala source:** the year-end countdowns 1954–1980 compiled on Sunil's Lists ([page](https://sunilslists.com/hindi-songs/binaca-geetmala-2/binaca-geetmala-collection-all-ranked-songs/)). The compiler follows Ameen Sayani's *Geetmala Ki Chhaon Mein* recordings for Saregama and has left out a few countdown songs. It names the film and year for every song. Its rank is a countdown position; the method counts only presence, so the rank is kept as an attribute and not used. A song that charted in two years counts once. Gaps are not filled from hindigeetmala.net, which is the origin of the source database. The page states no reuse terms, so it is added to the Release permissions review.
+- **Set aside until access is gained:** Carvaan (row 1) and the Saregama/HMV series (row 2), which share a parent company whose data is not freely available; the product manager is negotiating access with them and others. Rows 3 and 9 are set aside as well. *Jaimala* (row 7) has no source.
+- **Selection rules relaxed for day 1:** four lists instead of five, all radio. The 1980s have only *Chhaya Geet* (Geetmala covers 1980 only). This is disclosed in the report.
+- **Lists are added later** as access is gained. The popular segment does not need to be complete on day 1 (design §14.1, *Adding lists later*).
+
 **Sources found (2026-12-09)**
 - *Bhoole Bisre Geet:* [programme page](https://www.vividhbharti.org/vividh-bharti/program-bhoole-bisre-geet/), [episodes by tag](https://www.vividhbharti.org/tag/bhoole-bisre-geet/).
 - *Chhaya Geet:* [episode category](https://www.vividhbharti.org/category/chhaya-geet/), [episodes by tag](https://www.vividhbharti.org/tag/chhaya-geet/).
@@ -139,6 +146,12 @@ The trial uses the seeded catalog and the `video_url` links. It changes nothing 
 | B | Raise the floor to three lists | Keeps closer to 10 % where lists overlap heavily. |
 | C | No floor: strict top 10 % by list score, with all recordings tied at the boundary included | Closest to P-08; the share overshoots only by the tie. |
 
+**Decided (product owner, 2026-12-17): option A, two or more lists.** The cut is the same for every decade. With four day-1 lists, a song's list score is 0 to 4.
+
+**Single-list watch list.** Songs on exactly one list are not popular by lists, but they are kept for later: the song, the list, and the entry's attributes as the list gives them (title, film, year, and any singers, rank or other details). Each segment run writes the list, and the report shows its size per decade and per list. As lists are added, these songs are checked again: a song a new list confirms becomes popular by the normal rule. Like all list data, the watch list is popularity only and never evidence for catalog values.
+
+The trial cut (Part 2) still runs once the four lists are collected, to show the popular share per decade before the segments are used.
+
 **What to look for.**
 - **The popular share per decade.** Under the combined rule it is no longer about 10 % by design: newer decades may have a large popular share from views. That is accepted, but the trial shows it before sign-off.
 - **The size of the popular segment against the focus set.** The focus set includes every popular recording, up to about 10,000 (P-11). If the popular recordings exceed that, the product owner raises P-11 or keeps the highest-ranked ones (spec FR-05).
@@ -161,8 +174,8 @@ The quality report names the lists and the view snapshot used, shows per decade 
 - [x] Lists: nostalgia anthologies and radio programme lists, a list is one editorial selection (§4), per-decade cut at P-08 = 10 % by list score.
 - [x] Combined: popular if either signal says so (option 2); a missing signal never penalises a song.
 
-**Step 2: lists and boundary (after the trial cut)**
-- [ ] The final set of lists (§5).
-- [ ] The boundary rule for the list signal (§6), and the resulting P-08 wording in spec.md, which then loses its "proposed" label.
+**Step 2: lists and boundary. Signed off by the product owner, 2026-12-17.**
+- [x] Day-1 lists: *Bhoole Bisre Geet*, *Chhaya Geet*, *Purani Filmon Ka Sangeet* and Binaca Geetmala 1954–1980; others added as access is gained (§5).
+- [x] Boundary rule: two or more lists (§6, option A), with single-list songs kept on a watch list. P-08 in spec.md is updated and loses its "proposed" label.
 
-The focus-set and baseline draws (plan-m1.md, WP8) run only after step 2.
+The focus-set and baseline draws (plan-m1.md, WP8) run once the four lists are collected, matched and the trial cut has been reviewed.

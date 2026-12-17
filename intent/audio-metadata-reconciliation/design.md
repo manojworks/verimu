@@ -664,10 +664,11 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 2. The curator verifies each sampled record field by field, as one blind band-3 item per record (§11.2). The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
+5. **When the segments change after the draw** (a list is added, §14.1): each baseline record keeps the segment it was drawn under (`baseline_member.segment`), so before and after compare like with like. The sample is not redrawn. The report states how many baseline records have changed segment since the draw. The fresh sample is drawn on the segments current at that time.
 
 **Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the popularity signal and P-08 as described below. It is recomputed only when the lists or P-08 change, or a new view-count snapshot is taken (the monthly refresh, §14.1), and each change is recorded as a run.
 
-### 14.1 Popularity from view counts and curated lists (proposed answer to D-1)
+### 14.1 Popularity from view counts and curated lists (D-1)
 There is no agreed single popularity metric. Two signals are combined (product owner and product manager, 2026-12-14; details and sign-off in [d1-popularity-proposal.md](d1-popularity-proposal.md)):
 - **online view counts** of each song's video, with an absolute threshold of 1,000,000 views. Newer songs gathering more views is accepted;
 - **curated lists**: how many nostalgia anthologies and radio programme lists a song appears on, cut per decade. They represent the decades before online video.
@@ -727,6 +728,22 @@ Rules for the set of lists:
 - Each kind of list has its own slant: anthologies favour the best-known hits of each era, and radio lists favour what was broadcast most. The report shows each song's count from each kind separately as well as the total.
 - The product owner approves the final set of lists.
 
+**Lists for day 1 (product owner, 2026-12-17).** Four radio lists:
+- *Bhoole Bisre Geet* (Vividh Bharati), built from episode pages;
+- *Chhaya Geet* (Vividh Bharati), built from episode pages;
+- *Purani Filmon Ka Sangeet* (Radio Ceylon), built from track logs;
+- **Binaca Geetmala** year-end countdowns, 1954–1980, from the Sunil's Lists compilation (sunilslists.com). That compilation follows Ameen Sayani's *Geetmala Ki Chhaon Mein* series for Saregama, and its author left out a few countdown songs. It counts as the Geetmala list, not as an extra one. A song that charted in two years counts once. Only title, film and year are used; its credits are never evidence. Gaps are never filled from hindigeetmala.net, the origin of the source database.
+
+**Set aside until access is gained:** Carvaan and the Saregama/HMV series (one parent company; the product manager is negotiating access), the 1990s–2000s label compilations and the FM retro programmes.
+
+**Relaxed for day 1, and disclosed:** there are four lists, not five, all of the radio kind, and the 1980s have only *Chhaya Geet* (plus Geetmala for 1980). Songs that were popular but are on no list, or on only one, stay long-tail unless their views make them popular.
+
+**Adding lists later.** The popular list does not need to be complete on day 1. When a new list is ingested:
+- the segment step reruns as a new run, and songs now on two or more lists become popular. Songs only ever gain popularity from a new list;
+- the focus set gets a new version that adds the newly popular originals (§14.2);
+- the next pipeline run creates review items for the new focus members;
+- the baseline sample is not redrawn (§14, baseline workflow step 5).
+
 **2. Snapshot the lists.** Each list is ingested as a source snapshot (§4), with publisher, date and entries (title, film or album, year where given). Prefer lists that give both title and film, since matching is much more reliable. In the source registry (§4) each list has the usage note **popularity only**:
 - list entries are never candidates for any field value;
 - lists never count toward *agree*;
@@ -737,18 +754,19 @@ Rules for the set of lists:
 **4. List score.** A recording's list score is the number of distinct lists it appears on.
 
 **5. Cut.**
-- **By lists, within each decade** (by release year): recordings in the top P-08 share by list score are popular by lists. The boundary rule (a floor of two lists, three lists, or a strict top share with ties) is chosen on a **trial cut** on the real catalog ([d1-popularity-proposal.md](d1-popularity-proposal.md) §6).
+- **By lists (product owner, 2026-12-17):** a song on **two or more** lists is popular by lists (option A of [d1-popularity-proposal.md](d1-popularity-proposal.md) §6). The cut does not depend on the decade or the release year; decades are still used for reporting and for the focus and baseline strata.
 - **By views:** at least 1,000,000 views.
 - **Combined:** a song is popular if popular by views or by lists (a song is on a list if any of its recordings is); otherwise long-tail. Every recording of a popular song is popular; only the original enters the focus set.
 - **Ranking within the popular segment,** where one is needed (FR-05): popular by both signals first, then by list score, then by views.
-- **Unknown year:** a recording whose release year is unknown is cut against the whole catalog for the list signal; the view threshold does not depend on the year.
+- **Single-list songs:** a song on exactly one list is not popular by lists, but it is kept on a **single-list watch list**: the song, the list, and the entry as the list gives it (title, film, year and any other attributes, such as singers or rank). Every segment run writes the watch list, and the report shows its size per decade and per list. When a new list is added, the songs it confirms move to popular by the normal rule. The watch list is popularity data only: its attributes are never evidence for catalog values.
 
 **6. Disclose.** The report names the lists and the view snapshot used, and shows per decade how many recordings each list matched and how many each signal made popular. It states the known biases:
 - view counts favour recent songs, which were promoted online, and count every viewer, not only the target listeners;
 - curated lists favour famous singers and composers;
-- **decades come from uncleaned data (G-8):** the popularity cut and the baseline strata use release years from the frozen snapshot, which may be wrong for some records. This is accepted, because the cut must be made before cleanup. Records with no usable year are cut against the whole catalog (step 5).
+- **decades come from uncleaned data (G-8):** the popularity cut and the baseline strata use release years from the frozen snapshot, which may be wrong for some records. This is accepted, because the cut must be made before cleanup;
+- **day 1 lists are thin** (four radio lists, one for the 1980s): popular songs on fewer than two lists are missed unless their views make them popular. The report shows the single-list watch list beside the segment figures.
 
-**Effect on parameters.** P-08 becomes "popular if at least 1,000,000 views, or in the top 10 % per decade by number of curated lists". The popular share is then no longer about 10 % per decade: newer decades may have a large share from views. The product owner signs off on that change after the trial cut.
+**Effect on parameters.** P-08 is "popular if at least 1,000,000 views, or on at least two curated lists" (product owner, 2026-12-17). The popular share is not fixed per decade: newer decades may have a large share from views, and decades with few lists a small one. The list trial cut still runs, to report these shares before the segments are used.
 
 **Effort.** Collecting the lists is a one-off task of a few hours, which needs no curator time. Ambiguous matches cost curator time in band 5, so lists without film names should be avoided.
 
@@ -909,7 +927,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 | ID | Decision | Needed by | Proposal |
 |---|---|---|---|
-| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Two signals (§14.1): **online view counts**, popular at 1,000,000 views or more summed over all uploads of a song, medleys excluded; and **curated lists** (nostalgia anthologies and radio programme lists), popular in the top P-08 share per decade by list score. A song is popular if either signal says so (option 2). **Step 1, the method: signed off 2026-12-14.** Step 2, the final lists and the boundary rule, is decided after the trial cut. See [d1-popularity-proposal.md](d1-popularity-proposal.md). |
+| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Two signals (§14.1): **online view counts**, popular at 1,000,000 views or more summed over all uploads of a song, medleys excluded; and **curated lists**, popular on two or more lists. A song is popular if either signal says so (option 2). **Step 1, the method: signed off 2026-12-14. Step 2, signed off 2026-12-17:** four radio lists for day 1 (§14.1), more added as access is gained, and the two-list floor. Songs on one list are kept on a watch list. See [d1-popularity-proposal.md](d1-popularity-proposal.md). |
 | D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | **Decided 2026-12-09:** as assumed. Python 3.12, a new PostgreSQL 16 catalog DB, and a browser-based curator app on one standalone Linux catalog server on the LAN. |
 | D-3 | Is a GPU available on the catalog server? | M4 | **Decided 2026-12-09:** no. Vocal separation and ASR run on a Mac Mini (M4 Pro, 24 GB, 16-core GPU) as the audio worker, with Apple-GPU runtimes (§9.6). Results are cached per file, so later additions are processed incrementally. |
 | D-4 | Audio formats and total size (A-6). The count is known: about 3,000 files, which may grow (A-5). | M4 | Copy into the content-addressed store if size allows. Otherwise store hashes and read from the source in place. |

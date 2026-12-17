@@ -1,5 +1,5 @@
 # Implementation plan: Milestone M1 (Foundations)
-Author: Manoj Saxena. Status: in progress: slices 1–5 and the popularity trial delivered; WP8 (slice 6) waits for D-1 step 2. Date: 2026-12-09.
+Author: Manoj Saxena. Status: in progress: slices 1–5 and the popularity trial delivered; D-1 signed off 2026-12-17; WP8 (slice 6) next. Date: 2026-12-09.
 Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
@@ -19,7 +19,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP7 Seed | 4 | done | 9f8e944 | Checked on a local copy of the real data. |
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
-| WP8 Popularity: lists, segment, focus set, baseline draw | 6 | blocked | | Waits for D-1 step 2: the final lists and the boundary rule. |
+| WP8 Popularity: lists, segment, focus set, baseline draw | 6 | ready | | D-1 signed off 2026-12-17. Needs the four day-1 lists collected into the template. |
 | WP10 Deployment and operations | | not started | | Includes moving the popularity data off the trial container. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
@@ -120,7 +120,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 - Store comparison keys for titles, albums and person names, so search can use them.
 
 ### WP8. Popularity lists and baseline draw (G-4, G-5)
-This package depends on D-1, which is signed off in two steps ([d1-popularity-proposal.md](d1-popularity-proposal.md)). Building it needs step 1 (the method). Running the baseline draw needs step 2 (the lists and the boundary rule, decided on the trial cut). Everything else in M1 can be built and accepted without D-1.
+This package depends on D-1, which is signed off in two steps ([d1-popularity-proposal.md](d1-popularity-proposal.md)). Building it needs step 1 (the method). Running the baseline draw needs step 2 (signed off 2026-12-17: four day-1 lists and a two-list floor) and the lists collected. Everything else in M1 can be built and accepted without D-1.
 - **View counts.** `verimu catalog ingest views` reads the YouTube video ids from the `video_url` column of the source snapshot, fetches their view counts through the YouTube Data API (about 1,100 requests), and stores them as one dated `video_views` snapshot (popularity only). It needs a YouTube Data API key in `.env`. Part 1 of the trial cut reports the counts per decade.
 - **Other uploads and checks.** `verimu catalog views sample|search|checks` (design §14.1): a 500-song pre-1990 sample whose other uploads are searched about 95 songs a day, and band 5 upload-count checks for curators (1950s to 1980s) with an agreement metric on the home page.
 - **Popularity table (for production use).** The `segment` step writes `popularity` rows, one per recording per run: song (the recording group of design §14.1), total views, list score, popular by views, popular by lists, segment, and the snapshots used. It is append-only, and the newest run is the current answer. Popularity is added to the catalog export (design §15) and to a public view, so other packages read it from there and never from the raw snapshots.
@@ -128,9 +128,9 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 - **Template.** A spreadsheet template for lists, one row per entry: list, publisher, kind, date, title, film, year.
 - **Ingest.** `verimu catalog ingest lists` reads the template. Each list becomes a snapshot.
 - **Match.** `verimu catalog lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
-- **Trial cut.** `verimu catalog segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under each boundary option. It writes nothing to the catalog. The product owner approves the final lists and the boundary rule on these figures ([d1-popularity-proposal.md](d1-popularity-proposal.md), step 2).
-- **Segment.** `verimu catalog segment` computes scores and segments per decade, with the approved boundary rule. It is recorded as a run.
-- **Focus set.** `verimu catalog focus draw` draws the focus set (design §14.2; spec FR-05): originals only, every popular recording, then a seeded long-tail draw stratified by decade, up to P-11 (about 10,000). A migration adds the `focus_set` and `focus_member` tables and parameter set 2 with P-11.
+- **Trial cut.** `verimu catalog segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under the two-list floor, by lists, by views and combined. It also reports the single-list watch list per decade and per list. It writes nothing to the catalog. The product owner reviews these figures before the segments are used ([d1-popularity-proposal.md](d1-popularity-proposal.md) §6).
+- **Segment.** `verimu catalog segment` computes list scores and segments with the two-list floor, and writes the single-list watch list. It is recorded as a run, and reruns whenever a list is added (design §14.1).
+- **Focus set.** `verimu catalog focus draw` draws the focus set (design §14.2; spec FR-05): originals only, every popular recording, then a seeded long-tail draw stratified by decade, up to P-11 (about 10,000). A migration adds the `focus_set` and `focus_member` tables and parameter set 2 with P-11 and the signed-off P-08 (1,000,000 views, or two or more lists; no per-decade share). Parameter set 1 keeps the old proposed P-08, since parameter sets never change.
 - **Draw.** `verimu catalog baseline draw` draws P-10 records from the focus set in the frozen snapshot:
   - half popular, half long-tail, spread across decades in proportion to their size within each segment;
   - with a stored seed, so the same seed gives the same sample;
@@ -222,6 +222,6 @@ Already decided (2026-12-09): the stack and hosting (D-2), and no GPU on the cat
   - read-only credentials for the source database;
   - read access to both lyrics folders;
   - the catalog server, with PostgreSQL 16.
-- **D-1:** step 1 (the method) signed off 2026-12-14. Still needed: step 2, the final lists, the boundary rule and the revised P-08, and the collected lists in the template. A few hours of non-curator time.
+- **D-1:** signed off (step 1 on 2026-12-14, step 2 on 2026-12-17). Still needed: the four day-1 lists collected into the template, about a day or two each for the three radio programmes, less for Geetmala. Non-curator time.
 - **Design updates:** done. G-1 to G-10 were incorporated into design.md on 2026-12-09.
 - **Capacity:** the baseline needs about 30 curator hours, roughly 8 weeks at 4 hours a week (spec open question 1). Decide whether to keep P-10 at 400 before the draw.
