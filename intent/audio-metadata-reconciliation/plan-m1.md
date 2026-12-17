@@ -20,7 +20,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
 | WP8 Popularity: lists, segment, focus set, baseline draw | 6 | ready | | D-1 signed off 2026-12-17. Needs the four day-1 lists collected into the template. |
-| WP10 Deployment and operations | | not started | | Includes moving the popularity data off the trial container. |
+| WP10 Deployment and operations | | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
 ## 1. Scope
@@ -167,7 +167,13 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 - Source credentials are read-only and separate from the catalog credentials.
 - Backups: nightly `pg_dump` kept for 30 days, plus a weekly off-server copy.
 - A short runbook: first ingest, freeze, seed, lists, draw.
-- **Carry the popularity data over from the trial.** `verimu catalog export popularity` writes the `youtube_views` and `youtube_search` snapshots of the trial catalog to a file, each record keyed by the source song key (the trial's recording ids mean nothing on the server), with their original dates and adapter versions. `verimu catalog import popularity` loads them on the server as snapshots of the same sources, recording where they came from. The search quota already spent is then not spent again. Until this has run, the trial container is kept.
+- **Carry the popularity data over from the trial.** `verimu catalog export popularity` writes the `youtube_views` and `youtube_search` snapshots of the trial catalog to a file, each record keyed by the source song key (the trial's recording ids mean nothing on the server), with their original dates and adapter versions. `verimu catalog import popularity` loads them on the server as snapshots of the same sources, recording where they came from. The search quota already spent is then not spent again.
+- **Carry the curator upload checks over from the trial** (product owner, 2026-12-17). Curators do the upload-count checks (design §14.1) in the trial app before the server exists, and that work must not be redone.
+  - The export also writes every `view_check` with its `decision`: verdict, the automated and curator counts and upload links, the evidence (citation or assertion), the curator's name, `seconds_spent`, `seconds_capped`, `single_reviewer` and the original time. Each check is keyed by the source song key.
+  - The import runs after the freeze and the seed, because a decision needs the frozen baseline (G-9). It is one pipeline run. For each check it creates a closed `view_check` review item, whose target records the trial item id and "imported from the trial", then the decision and the `view_check` row, keeping the original times. Weekly hours therefore count in the weeks the work was done.
+  - Curator accounts are created on the server under the same names first. The import refuses a check whose curator has no account, or whose song key has no recording.
+  - A test checks the round trip: the counts of checks, decisions and seconds match, and so does the agreement metric.
+- **Keep the trial until the copy is checked.** Until the import has run and its counts match the trial, the trial container is kept and backed up daily: a `pg_dump` to a folder outside the repository, kept for 30 days. After that it is deleted, together with its Docker volume.
 
 ### WP11. Audio benchmark on the Mac Mini (optional, early M4 work)
 - Pick 20 representative songs: different decades, solo and duet, and heavy and light orchestration.
