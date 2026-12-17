@@ -503,7 +503,7 @@ This is spec FR-41 within FR-48. The curator can also filter by field, decade, p
 
 ### 11.2 Item screen
 One screen per item, with no other tools needed (NFR-05):
-- the candidate values side by side, in their original scripts (with a Noto Sans Devanagari web font);
+- the candidate values side by side, in their original scripts (with the operating system's Devanagari fonts, §11.4a);
 - each candidate's source, tier and snapshot reference, and a link to the source record JSON;
 - the pipeline's classification, confidence and the scorer's main reasons;
 - related records (same album, same people);
@@ -665,7 +665,7 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
 
-**Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the popularity signal and P-08 as described below. It is recomputed only when the lists or P-08 change, and each change is recorded as a run.
+**Popularity segment.** Each recording has a `segment` attribute (popular or long-tail), computed from the popularity signal and P-08 as described below. It is recomputed only when the lists or P-08 change, or a new view-count snapshot is taken (the monthly refresh, §14.1), and each change is recorded as a run.
 
 ### 14.1 Popularity from view counts and curated lists (proposed answer to D-1)
 There is no agreed single popularity metric. Two signals are combined (product owner and product manager, 2026-12-14; details and sign-off in [d1-popularity-proposal.md](d1-popularity-proposal.md)):
@@ -732,7 +732,7 @@ Rules for the set of lists:
 - lists never count toward *agree*;
 - this keeps the popularity signal separate from the sources used for grading, as the spec requires.
 
-**3. Match list entries to recordings.** In M1, before the §7 scorer exists, a **simple matcher** is used (G-4): title key plus film key (§6), with year as a tie-breaker. From M2 the same blocking and scoring as external linking (§7) replace it. Matches at or above P-05 are applied automatically and stored in `popularity_match`. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
+**3. Match list entries to recordings.** In M1, before the §7 scorer exists, a **simple matcher** is used (G-4): title key plus film key (§6), with year as a tie-breaker. From M2 the same blocking and scoring as external linking (§7) replace it. Matches at or above P-05 are applied automatically and stored in `popularity_match`. P-05 is the merge threshold, reused here for now; if the list trial cut shows it is too strict or too loose for list entries, list matching gets its own parameter. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
 
 **4. List score.** A recording's list score is the number of distinct lists it appears on.
 
@@ -764,7 +764,7 @@ The focus set is drawn by `verimu catalog focus draw`, after the popularity segm
 4. **Record.** The rules, the parameter set, the seed and every member are stored. Rebuilding with the same snapshot, segments and seed gives the same set (spec AC-13).
 5. **Growth.** A new version is a superset of the previous one, with its reason. Members are never removed in this increment (spec FR-06).
 
-**Expected size.** With about 70,000 recordings and a 10 % per-decade popular share, at most about 7,000 recordings can be popular; with the curated lists, fewer are likely to match. The long-tail draw fills the rest. If popular candidates alone exceed P-11, the draw stops and the product owner decides (spec FR-05).
+**Expected size.** View counts alone make 8,702 songs popular (trial, 2026-12-15), before any list is added. The popular originals may therefore come close to P-11 or exceed it, leaving little room for the long-tail draw. If popular candidates alone exceed P-11, the draw stops and the product owner decides: raise P-11, or keep the highest-ranked ones (spec FR-05; ranking in §14.1 step 5).
 
 **In the report.** Error rates, calibration and audit health describe the focus set and say so. Record counts and grade shares are shown for the focus set and for the whole collection side by side.
 
@@ -909,7 +909,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 | ID | Decision | Needed by | Proposal |
 |---|---|---|---|
-| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Use **curated lists** (§14.1) of two kinds chosen by the product owner, nostalgia anthologies and radio programme lists: a song's score is the number of independent curated lists it appears on, and "popular" is the top P-08 share within each decade. Songs on no list are long-tail. View counts and chart history are not used, because they are skewed for the target users (born 1970s–1990s). Needs product owner sign-off in two steps: the method now, then the actual lists and the boundary rule after a trial cut. See [d1-popularity-proposal.md](d1-popularity-proposal.md). |
+| D-1 | **Popularity signal** for P-08 (spec open question 2). Blocks the baseline draw. | M1 | Two signals (§14.1): **online view counts**, popular at 1,000,000 views or more summed over all uploads of a song, medleys excluded; and **curated lists** (nostalgia anthologies and radio programme lists), popular in the top P-08 share per decade by list score. A song is popular if either signal says so (option 2). **Step 1, the method: signed off 2026-12-14.** Step 2, the final lists and the boundary rule, is decided after the trial cut. See [d1-popularity-proposal.md](d1-popularity-proposal.md). |
 | D-2 | Confirm the stack and hosting (A-1 to A-3). | M1 | **Decided 2026-12-09:** as assumed. Python 3.12, a new PostgreSQL 16 catalog DB, and a browser-based curator app on one standalone Linux catalog server on the LAN. |
 | D-3 | Is a GPU available on the catalog server? | M4 | **Decided 2026-12-09:** no. Vocal separation and ASR run on a Mac Mini (M4 Pro, 24 GB, 16-core GPU) as the audio worker, with Apple-GPU runtimes (§9.6). Results are cached per file, so later additions are processed incrementally. |
 | D-4 | Audio formats and total size (A-6). The count is known: about 3,000 files, which may grow (A-5). | M4 | Copy into the content-addressed store if size allows. Otherwise store hashes and read from the source in place. |

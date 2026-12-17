@@ -1,5 +1,5 @@
 # Implementation plan: Milestone M1 (Foundations)
-Author: Manoj Saxena. Status: draft. Date: 2026-12-09.
+Author: Manoj Saxena. Status: in progress: slices 1–5 and the popularity trial delivered; WP8 (slice 6) waits for D-1 step 2. Date: 2026-12-09.
 Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
@@ -118,7 +118,7 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
   - creating one blind band-3 item per record.
 
 ### WP9. Curator web app
-- FastAPI, Jinja2 and HTMX. The Noto Sans Devanagari font is served locally.
+- FastAPI, Jinja2 and HTMX. Devanagari uses the operating system's fonts (design §11.4a).
 - **Accounts:**
   - simple LAN login (design §11.4): one account per person, scrypt password hashes, a signed 12-hour session cookie, SameSite and Origin checks;
   - `verimu catalog curator add` to create accounts;
@@ -203,6 +203,6 @@ Already decided (2026-12-09): the stack and hosting (D-2), and no GPU on the cat
   - read-only credentials for the source database;
   - read access to both lyrics folders;
   - the catalog server, with PostgreSQL 16.
-- **D-1:** sign-off on curated lists and the revised P-08, and the collected lists in the template. A few hours of non-curator time.
-- **Design updates:** approve G-1 to G-10, so design.md can be updated to match.
+- **D-1:** step 1 (the method) signed off 2026-12-14. Still needed: step 2, the final lists, the boundary rule and the revised P-08, and the collected lists in the template. A few hours of non-curator time.
+- **Design updates:** done. G-1 to G-10 were incorporated into design.md on 2026-12-09.
 - **Capacity:** the baseline needs about 30 curator hours, roughly 8 weeks at 4 hours a week (spec open question 1). Decide whether to keep P-10 at 400 before the draw.
