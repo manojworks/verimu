@@ -2,6 +2,9 @@
 {% block title %}Upload count · {{ song.title }}{% endblock %}
 {% block body %}
 <section class="item-head">
+  {% if stream_left is defined %}<p class="stream">Working on
+    <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ stream_left }} left ·
+    <a href="/">switch</a></p>{% endif %}
   <p class="meta">Item {{ item.id }} · band {{ item.band }} · upload-count check</p>
   <h1><a href="/songs/{{ rid }}">{{ song.title or '(no Roman title)' }}</a>
       <span class="deva">{{ song.title_devanagari }}</span></h1>

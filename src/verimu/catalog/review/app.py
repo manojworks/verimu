@@ -56,7 +56,8 @@ def create_app(engine: Engine, session_secret: str,
     app = FastAPI(title="Verimu curator", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(fields=RECORDING_FIELDS, Kind=Kind, actions=ACTIONS,
-                                 album_types=ALBUM_TYPES, person_kinds=PERSON_KINDS)
+                                 album_types=ALBUM_TYPES, person_kinds=PERSON_KINDS,
+                                 kind_labels=queue.KIND_LABELS)
     raw_columns = raw_columns or {}
 
     @app.middleware("http")
@@ -141,6 +142,7 @@ def create_app(engine: Engine, session_secret: str,
                 rows.append((it, song_line(conn, int(rid)) if rid else None))
             checks = viewcheck.metrics(conn)
             return page(request, conn, "home.html", cur, counts=queue.open_counts(conn),
+                        kinds=queue.open_kind_counts(conn),
                         view_checks=checks if checks.checked or checks.open else None,
                         rows=rows, filters=f, query=urlencode(f.as_query()),
                         frozen=view.frozen_exists(conn),
@@ -210,13 +212,16 @@ def create_app(engine: Engine, session_secret: str,
                 return page(request, conn, "message.html", cur, 404,
                             message="No such review item.")
             timer = timelog.open_timer(conn, item_id, cur.id) if item.state == "open" else None
+            stream = queue.Filters.from_query(dict(request.query_params)).in_stream(item.kind)
+            query = urlencode(stream.as_query())
+            left = queue.count_open(conn, stream)
             if item.kind == "view_check":
                 return page(request, conn, "view_check.html", cur, timer=timer, error=None,
-                            form={}, query_string=request.url.query,
+                            form={}, query_string=query, stream_left=left,
                             **view_check_context(conn, item))
             ctx = item_context(conn, item, cur)
             return page(request, conn, "item.html", cur, timer=timer, error=None, form={},
-                        choices={}, query=request.url.query,
+                        choices={}, query=query, stream_left=left,
                         return_to=request.query_params.get("return_to", ""), **ctx)
 
     @app.post("/timers/{timer_id}/beat")

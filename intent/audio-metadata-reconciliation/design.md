@@ -497,6 +497,8 @@ All open items sit in `review_item` with a band (FR-48) assigned when the item i
 
 This is spec FR-41 within FR-48. The curator can also filter by field, decade, person, album and item kind.
 
+**Working on one kind (product owner, 2026-12-17).** After a decision or a skip, Next stays with the kind of item the curator was working on, within any other filters they chose, so a curator doing upload checks gets the next upload check. When none of that kind are left, the home page says so. The home page lists each kind with its open count and a Start button, and every item shows how many of its kind are left.
+
 **Focus filter (spec FR-06).** A pipeline stage creates a review item only if the item affects at least one recording in the current focus set: the recording itself for field items, either side for a merge, and any crediting recording for a person merge. Curator-raised items (§11.6) are allowed on any recording. Items for recordings outside the focus set are not created and later revived; when the focus set grows, the next pipeline run creates the items for the new members.
 
 **Projection (FR-48, FR-66).** For each band, the median `seconds_spent` of past decisions of the same kind (or a seed estimate before there is data) is multiplied by the open count. That total is divided by the weekly budget to give projected weeks. Cohorts with provisionally accepted values that have no audit yet are listed.

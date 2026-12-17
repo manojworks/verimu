@@ -378,6 +378,47 @@ def test_next_item_route(client, engine, curator_id):
     assert "The queue is empty for these filters" in page.text
 
 
+def test_next_and_skip_stay_with_the_kind_being_worked_on(client, engine, curator_id):
+    """Design §11.1: after a decision or a skip, Next keeps to the kind of item the curator
+    was working on, within their other filters, even when they came in by band."""
+    # An older band-5 item of another kind comes first in band order.
+    raise_(engine, curator_id, "s1", "categories")
+    first, second = view_check_item(engine, "s2", 1200), view_check_item(engine, "s3", 900)
+
+    page = client.get(f"/items/{first}?band=5")
+    assert "Upload checks</b>: 2 left" in page.text
+    query = re.search(r'name="query" value="([^"]*)"', page.text).group(1)
+    assert query == "band=5&amp;kind=view_check"
+    assert f"/next?skip={first}&amp;band=5&amp;kind=view_check" in page.text
+
+    r = client.post(f"/items/{first}/decide", data={
+        "action": "accept", "evidence_kind": "citation", "citation": "YouTube search",
+        "query": "band=5&kind=view_check"}, follow_redirects=False)
+    assert r.headers["location"] == "/next?band=5&kind=view_check"
+    r = client.get(r.headers["location"], follow_redirects=False)
+    assert r.headers["location"] == f"/items/{second}?band=5&kind=view_check"
+
+    r = client.get(f"/next?skip={second}&kind=view_check", follow_redirects=False)
+    assert r.headers["location"] == f"/items/{second}?kind=view_check"  # only one left
+
+    r = client.post(f"/items/{second}/decide", data={
+        "action": "unknown", "query": "kind=view_check"}, follow_redirects=False)
+    r = client.get(r.headers["location"], follow_redirects=False)
+    assert "empty=1" in r.headers["location"]
+    home = client.get(r.headers["location"])
+    assert "No more upload checks." in home.text
+
+
+def test_home_lists_kinds_with_start_buttons(client, engine, curator_id):
+    raise_(engine, curator_id, "s1", "release_year")
+    view_check_item(engine, "s2", 1200)
+    home = client.get("/").text
+    assert "Flagged by curators" in home and "Upload checks" in home
+    assert 'href="/next?kind=view_check">Start</a>' in home
+    with engine.connect() as conn:
+        assert queue.open_kind_counts(conn) == [("curator_raised", 1, 1), ("view_check", 5, 1)]
+
+
 # Time logging -------------------------------------------------------------------------------
 
 def test_time_logging_caps_idle_gaps(engine, curator_id):

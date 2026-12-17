@@ -1,12 +1,28 @@
 """The review queue (design §11.1; spec FR-40, FR-41, FR-48)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import Connection, and_, case, func, insert, or_, select, text
 
 from verimu.catalog.model.tables import review_item
 from verimu.catalog.review.fields import RECORDING_FIELDS
+
+KIND_LABELS = {
+    "conflict": "Conflicts",
+    "cohort_recheck": "Cohort rechecks",
+    "person_merge": "Person merges",
+    "baseline": "Baseline records",
+    "audit": "Audit samples",
+    "single_source": "Single-source values",
+    "record_merge": "Record merges",
+    "link_external": "External links",
+    "audio_link": "Audio links",
+    "lyrics_check": "Lyrics checks",
+    "curator_raised": "Flagged by curators",
+    "view_check": "Upload checks",
+}
+"""How each kind of review item is named to curators."""
 
 SEGMENT_ORDER = case((review_item.c.segment == "long_tail", 0),
                      (review_item.c.segment.is_(None), 1), else_=2)
@@ -30,6 +46,11 @@ class Filters:
             return int(value) if value.isdigit() else None
         return cls(band=num("band"), kind=q.get("kind") or None, field=q.get("field") or None,
                    decade=num("decade"), person_id=num("person"), album_id=num("album"))
+
+    def in_stream(self, kind: str) -> "Filters":
+        """These filters, kept to one kind of item: the curator's chosen kind, or else the
+        kind of the item they are working on, so Next and Skip stay with that kind."""
+        return self if self.kind else replace(self, kind=kind)
 
     def as_query(self) -> dict[str, Any]:
         return {k: v for k, v in (("band", self.band), ("kind", self.kind),
@@ -87,6 +108,19 @@ def open_counts(conn: Connection) -> dict[int, int]:
     rows = conn.execute(select(review_item.c.band, func.count()).where(
         review_item.c.state == "open").group_by(review_item.c.band))
     return {band: n for band, n in rows}
+
+
+def count_open(conn: Connection, f: Filters = Filters()) -> int:
+    return conn.execute(select(func.count()).select_from(review_item)
+                        .where(and_(*_where(f)))).scalar_one()
+
+
+def open_kind_counts(conn: Connection) -> list[tuple[str, int, int]]:
+    """(kind, lowest band, open count) for every kind with open items, in band order."""
+    rows = conn.execute(select(review_item.c.kind, func.min(review_item.c.band), func.count())
+                        .where(review_item.c.state == "open").group_by(review_item.c.kind))
+    return sorted(((k, b, n) for k, b, n in rows),
+                  key=lambda r: (r[1], KIND_LABELS.get(r[0], r[0])))
 
 
 def get_item(conn: Connection, item_id: int):

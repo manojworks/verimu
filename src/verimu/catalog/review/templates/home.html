@@ -12,7 +12,19 @@ are frozen (FR-60).</p>
       <td><a href="/?band={{ b }}"><b>{{ counts.get(b, 0) }}</b><br>Band {{ b }}: {{ label }}</a></td>
     {% endfor %}</tr>
   </table>
-  {% if request.query_params.get('empty') %}
+  {% if kinds %}
+  <table class="list kinds"><tr><th>Work on</th><th>Open</th><th></th></tr>
+    {% for k, band, n in kinds %}<tr><td>{{ kind_labels.get(k, k) }}
+      <span class="meta">band {{ band }}</span></td><td>{{ n }}</td>
+      <td><a class="button" href="/next?kind={{ k }}">Start</a></td></tr>{% endfor %}
+  </table>
+  <p class="hint">Next and Skip stay with the kind of item you are working on.</p>
+  {% endif %}
+  {% if request.query_params.get('empty') and filters.kind %}
+  <div class="notice"><b>No more {{ kind_labels.get(filters.kind, filters.kind) | lower }}
+    {{- ' for these filters' if query != 'kind=' + filters.kind }}.</b>
+    Choose another kind of item above.</div>
+  {% elif request.query_params.get('empty') %}
   <div class="notice"><b>The queue is empty{{ ' for these filters' if query }}.</b>
     There is no open item to review{{ '; clear the filters to see all items' if query }}.
     In this milestone, items come from <b>Flag or correct</b> on a song page: search for a

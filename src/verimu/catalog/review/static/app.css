@@ -52,3 +52,5 @@ pre.json { background: #fff; border: 1px solid var(--line); padding: 1rem; overf
            white-space: pre-wrap; }
 tr.current td { background: #f3f7ff; }
 .notice { background: #eef3fd; border: 1px solid #c9d6f5; padding: .7rem .9rem; border-radius: 8px; margin: .8rem 0; }
+.stream { background: #f3f6ee; border-left: 4px solid #7a9a4a; padding: .3rem .7rem; margin: 0 0 .6rem; }
+.kinds { max-width: 32rem; }
