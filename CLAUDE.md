@@ -1,0 +1,64 @@
+# Verimu
+
+Verimu builds a trusted catalog of Hindi songs from noisy metadata. Increment 1 (current) is the **golden catalog**: about 70,000 recordings are ingested, normalized, reconciled and graded Gold, Silver or Bronze, with full provenance. One curator reviews a focus set of about 10,000 at 4 hours a week. Increment 2 (later) is audio ↔ record matching.
+
+## Read first
+- `intent/audio-metadata-reconciliation/intent.md`: why.
+- `spec.md`: what (FR, NFR, AC and P IDs).
+- `design.md`: how (§ numbers).
+- `plan-m1.md`: the M1 work packages. **Current status: plan-m1.md §0.**
+- `d1-popularity-proposal.md`: popularity (D-1). Step 1 is signed off; step 2 is pending.
+
+Requirement IDs in code, tests and commits refer to these files.
+
+## Commands
+- `uv sync`: install.
+- `uv run ruff check`: lint (line length 100).
+- `uv run pytest`: all tests. Database tests (`tests/catalog/db`, marker `db`) start PostgreSQL 16 through testcontainers, so Docker must be running. Otherwise they are skipped, not failed.
+- `uv run verimu catalog --help`: the CLI. One command per pipeline stage (`db upgrade`, `survey`, `ingest`, `snapshot freeze`, `seed`, `views`, `segment`, `curator`, `serve`).
+- CI (`.github/workflows/ci.yml`) runs ruff and pytest on every push.
+
+## Code layout
+- `src/verimu/catalog/` is the golden catalog package (design §3).
+  - `model/`: tables and Alembic migrations.
+  - `history/`: runs and snapshots.
+  - `adapters/`, `normalize/`, `seed/`, `popularity/`, `registry/`.
+  - `review/`: the curator web app (FastAPI, Jinja2, HTMX).
+- Later code bases are sibling packages under `src/verimu/`. They read the catalog only through its export or public views.
+- Configuration comes from `.env` (see `.env.example`). Source column mapping is in `config/source_mapping.yaml`.
+
+## Rules that must not be broken
+1. **Append-only history.** History tables (design §5.2) are never updated or deleted. A change inserts a new row with `supersedes_id`. A new history table gets the append-only trigger and no UPDATE or DELETE grant for `verimu_app`. Migrations run as `verimu_owner`; the app runs as `verimu_app`.
+2. **Sources are read-only.** Never write to the source database, the lyrics folders or the audio store. Curator corrections live only in the catalog DB (design §5.5).
+3. **Provenance on every value.** Every field value carries its sources (snapshot references), method and version, timestamp, confidence and status (FR-10, AC-06).
+4. **No silent guessing.** The pipeline proposes and flags. Only a human decision with evidence (a citation, or a curator assertion with a justification) sets *verified*. *Unknown* is a valid outcome and is never filled with a guess.
+5. **A human decision is never overwritten by a pipeline run** (FR-47). Contradicting new data creates a review item.
+6. **Independence is not assumed.** These are all one origin, never two corroborating sources:
+   - the source DB and the lyrics files (lyrics files are master; the DB columns are a cross-check);
+   - the source DB, lyrics files and audio tags (all unknown-lineage);
+   - hindigeetmala.net and hindilyrics4u.com, which are one website. That site is an origin, never evidence.
+7. **Popularity data is popularity only.** View counts, search results and curated lists are never field-value candidates and never count toward *agree*.
+8. **The focus set gates the queue.** Pipeline-created review items must affect at least one focus recording (FR-06). Curator-raised items may target any recording.
+9. **Honest reporting.** No figure for the whole catalog appears without the popular and long-tail split beside it (AC-10).
+10. **Reproducible.** Random draws use stored seeds. Iteration is sorted. Stages are idempotent: rerunning one on the same inputs creates nothing new.
+11. **No secrets in the repo, memory or logs.** Credentials come from the environment only.
+12. **Permissions** (`permissions-tracker.xlsx`) are assumed granted until the Release gate (NFR-06). Don't design around them.
+
+## How we work
+- Plan before building. The work goes in slices; each slice is one commit (or a few) containing the code, the tests, and updates to design.md and plan-m1.md.
+- When a slice finishes, update the status table in plan-m1.md §0 in the same commit.
+- A decision by the product owner is written into the relevant doc with its date, e.g. "(product owner, 2026-12-15)".
+- Size any human step against the curator budget: 4 hours a week, one curator, second review suspended.
+- Docs are written in plain, short sentences, with lists rather than long paragraphs.
+
+## Review checklist
+`/code-review` and human reviewers check every change against this list as well as for bugs:
+- [ ] Rules 1–11 above hold. Check especially for new history tables, writes outside `history/` or the decision path, and any code that touches a source.
+- [ ] A new migration is reversible or says why not. It keeps the grants and triggers, and is tested in `tests/catalog/db/test_schema_guards.py`.
+- [ ] New pipeline values pass the AC-06 check: snapshot reference, method and version, timestamp, confidence and status.
+- [ ] New stages record a `pipeline_run`, are idempotent, and have a rerun test.
+- [ ] New review items set the right band (design §11.1) and respect the focus filter.
+- [ ] Every curator action needs evidence, except *mark unknown*. Time is logged.
+- [ ] Tests name the requirement they cover (FR, AC or design §). Database behavior is tested against a real PostgreSQL, not mocks.
+- [ ] Docs changed in the same commit when behavior, parameters or decisions change.
+- [ ] `ruff check` and `pytest` pass.

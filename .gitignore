@@ -9,3 +9,4 @@ __pycache__/
 exports/
 dist/
 reports/
+.claude/settings.local.json

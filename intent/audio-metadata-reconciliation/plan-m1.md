@@ -4,6 +4,25 @@ Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
 
+## 0. Status
+Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
+
+| WP | Slice | State | Commit | Notes |
+|---|---|---|---|---|
+| WP0 Repository and tooling | 1 | done | 4eb525d | |
+| WP1 Catalog DB schema | 1 | done | 4eb525d | Later migrations up to 0007 added with slices 3 to 5 and the trial. |
+| WP2 Source registry | 1 | done | 4eb525d | |
+| WP6 Comparison keys | 2 | done | b16679a | |
+| WP3 Survey and `pg_source` | 3 | done | 7656562 | Mapping reviewed (version 2, 5363f7e). |
+| WP4 `lyrics_files` | 3 | done | 7656562 | |
+| WP5 Frozen baseline | 3 | built | 7656562 | The real freeze waits for the catalog server (WP10). |
+| WP7 Seed | 4 | done | 9f8e944 | Checked on a local copy of the real data. |
+| WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
+| WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
+| WP8 Popularity: lists, segment, focus set, baseline draw | 6 | blocked | | Waits for D-1 step 2: the final lists and the boundary rule. |
+| WP10 Deployment and operations | | not started | | Includes moving the popularity data off the trial container. |
+| WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
+
 ## 1. Scope
 
 **M1 delivers (design §18):**
