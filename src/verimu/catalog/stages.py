@@ -10,19 +10,28 @@ from typing import Any
 import yaml
 from sqlalchemy import Engine, insert, select
 
-from verimu.catalog.adapters import lyrics_files, pg_source, youtube_views
+from verimu.catalog.adapters import lyrics_files, pg_source, popularity_lists, youtube_views
 from verimu.catalog.adapters.pg_source import TableName
 from verimu.catalog.history.runs import pipeline_run
 from verimu.catalog.history.snapshots import (
     SnapshotSummary,
     freeze_baseline,
+    frozen_snapshots,
     latest_closed,
     record_keys,
+    snapshot_digest,
     take_snapshot,
 )
 from verimu.catalog.model.tables import pipeline_run as run_table
-from verimu.catalog.model.tables import review_item
-from verimu.catalog.popularity import trial
+from verimu.catalog.model.tables import (
+    popularity,
+    popularity_match,
+    review_item,
+    source,
+    source_snapshot,
+)
+from verimu.catalog.popularity import lists, lists_trial, trial
+from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
 from verimu.catalog.review.view import current_value, names
 from verimu.catalog.seed import seed as seed_module
@@ -167,6 +176,22 @@ def segment_trial(catalog: Engine, out_dir: Path, video_column: str = "video_url
         run.snapshot_ids.append(data.views_snapshot)
         run.report.update(trial.run_trial(data, out_dir, sample))
         run.report["output"] = str(out_dir)
+        with catalog.connect() as conn:
+            snaps = lists.latest_list_snapshots(conn)
+            if snaps:
+                param_id, values = current_parameter_set(conn)
+                try:
+                    rule = lists.Rule.from_parameters(param_id, values)
+                except ValueError as e:
+                    raise StageError(str(e)) from None
+                entries, payloads = lists.entries_and_payloads(conn, snaps)
+        if snaps:
+            c = trial.compute(data)
+            cat = lists.Catalog(c.recs, data.album_names, c.grouping.song_of, c.originals)
+            outcomes = lists.match_all(entries, cat, float(values["P-05"]))
+            run.snapshot_ids.extend(s.id for s in snaps)
+            run.report["lists"] = lists_trial.run_lists_trial(
+                data, c, entries, payloads, outcomes, rule, values.get("P-11"), out_dir)
     return run.report
 
 
@@ -279,3 +304,162 @@ def views_checks(catalog: Engine, count: int, video_column: str = "video_url") -
                                           "uploads": uploads[:30]}}))
         run.report["created"] = len(chosen)
     return len(chosen)
+
+
+# --- Popularity lists and segments (design §14.1, slice 6a) -------------------------------
+
+
+def ingest_lists(catalog: Engine, path: Path) -> dict[str, Any]:
+    """Snapshot each list in a list file (design §14.1 step 2). A list whose entries are
+    unchanged since its latest snapshot gets no new snapshot."""
+    if not path.is_file():
+        raise StageError(f"{path} is not a file.")
+    parsed = popularity_lists.read_file(path)
+    if parsed.refusals:
+        more = len(parsed.refusals) - 20
+        raise StageError(f"{path.name} refused:\n" + "\n".join(parsed.refusals[:20])
+                         + (f"\n... and {more} more." if more > 0 else ""))
+    if not parsed.lists:
+        raise StageError(f"{path.name} has no entries.")
+    with catalog.connect() as conn:
+        unknown = sorted(set(parsed.lists) - set(lists.list_sources(conn)))
+        if unknown:
+            raise StageError(
+                f"Not a registered popularity list: {', '.join(unknown)}. Register it with "
+                "`verimu catalog source add` and usage notes starting "
+                f"'{popularity_lists.POPULARITY_ONLY}'.")
+        latest = {n: latest_closed(conn, n) for n in parsed.lists}
+    with pipeline_run(catalog, "ingest_lists") as run:
+        per: dict[str, dict[str, Any]] = {}
+        with catalog.begin() as conn:
+            for name in sorted(parsed.lists):
+                records = parsed.lists[name]
+                row = {"entries": len(records),
+                       "bad_rows": sum(1 for _, p in records if p["problems"])}
+                prev = latest[name]
+                if prev is not None and prev.content_hash == snapshot_digest(records):
+                    per[name] = {**row, "snapshot": prev.id, "unchanged": True}
+                    continue
+                snap = take_snapshot(conn, name, popularity_lists.ADAPTER_VERSION, run.id,
+                                     records)
+                run.snapshot_ids.append(snap.id)
+                per[name] = {**row, "snapshot": snap.id, "unchanged": False}
+        run.report.update({"file": path.name, "lists": per, "bad_rows": parsed.bad_rows})
+    return run.report
+
+
+def _list_inputs(catalog: Engine, require_views: bool, video_column: str = "video_url"):
+    with catalog.connect() as conn:
+        snaps = lists.latest_list_snapshots(conn)
+        if not snaps:
+            raise StageError("No list snapshots yet: run `verimu catalog ingest lists` first.")
+        try:
+            data = trial.load(conn, video_column, require_views=require_views)
+        except trial.TrialError as e:
+            raise StageError(str(e)) from None
+        param_id, values = current_parameter_set(conn)
+        entries = lists.entries(conn, snaps)
+    c = trial.compute(data)
+    cat = lists.Catalog(c.recs, data.album_names, c.grouping.song_of, c.originals)
+    return snaps, data, c, cat, param_id, values, entries
+
+
+def _outcome_rows(outcomes: list[lists.Outcome], status: str) -> list[dict[str, Any]]:
+    return [{"entry": o.entry.record_id, "list": o.entry.list, "key": o.entry.key,
+             "candidates": [[r, s] for r, s in o.candidates]}
+            for o in outcomes if o.status == status]
+
+
+def lists_match(catalog: Engine) -> dict[str, Any]:
+    """Match the entries of each list's latest snapshot to recordings (design §14.1 step 3)
+    and store the clear matches in `popularity_match`. Ambiguous and weaker entries count
+    for no song; their review items come after the focus draw (spec FR-06)."""
+    snaps, data, c, cat, _, values, entries = _list_inputs(catalog, require_views=False)
+    threshold = float(values["P-05"])
+    outcomes = lists.match_all(entries, cat, threshold)
+    with catalog.connect() as conn:
+        have = lists.matched_entry_ids(conn, [e.record_id for e in entries])
+    new = [o for o in outcomes if o.status == "matched" and o.entry.record_id not in have]
+    with pipeline_run(catalog, "lists_match") as run:
+        run.snapshot_ids.extend(s.id for s in snaps)
+        if new:
+            with catalog.begin() as conn:
+                conn.execute(insert(popularity_match), [
+                    {"list_entry_record_id": o.entry.record_id, "recording_id": o.recording,
+                     "score": o.score, "run_id": run.id} for o in new])
+        run.report.update({
+            "matcher": lists.MATCHER_VERSION, "threshold": threshold,
+            "candidate_similarity": lists.CANDIDATE,
+            "per_list": lists.outcome_counts(outcomes), "new_matches": len(new),
+            "ambiguous": _outcome_rows(outcomes, "ambiguous"),
+            "weak": _outcome_rows(outcomes, "weak"),
+            "unmatched": [o.entry.record_id for o in outcomes if o.status == "unmatched"]})
+    return run.report
+
+
+def _segment_inputs(conn, param_id: int, snaps, newest_match: int, views_snapshot: int | None
+                    ) -> dict[str, Any]:
+    searches = conn.execute(
+        select(source_snapshot.c.id)
+        .join(source, source.c.id == source_snapshot.c.source_id)
+        .where(source.c.name == youtube_views.SEARCH_SOURCE,
+               source_snapshot.c.closed_at.is_not(None))
+        .order_by(source_snapshot.c.id)).scalars().all()
+    return {"parameter_set": param_id, "frozen": [s.id for s in frozen_snapshots(conn)],
+            "views": views_snapshot, "searches": list(searches),
+            "lists": sorted(s.id for s in snaps), "newest_match": newest_match,
+            "method": SEGMENT_METHOD}
+
+
+SEGMENT_METHOD = "segment-1"
+
+
+def last_segment_run(conn) -> tuple[int, dict[str, Any]] | None:
+    row = conn.execute(
+        select(run_table.c.id, run_table.c.report)
+        .where(run_table.c.stage == "segment", run_table.c.status == "succeeded")
+        .order_by(run_table.c.id.desc()).limit(1)).one_or_none()
+    return None if row is None else (row.id, row.report)
+
+
+def segment(catalog: Engine, video_column: str = "video_url") -> dict[str, Any]:
+    """Write every recording's popularity segment (design §14.1 step 5) as one run of
+    `popularity` rows. Nothing is written when the inputs are those of the last run."""
+    with catalog.connect() as conn:
+        param_id, values = current_parameter_set(conn)
+        try:
+            rule = lists.Rule.from_parameters(param_id, values)
+        except ValueError as e:
+            raise StageError(str(e)) from None
+        snaps = lists.latest_list_snapshots(conn)
+        matched, newest = lists.stored_matches(conn, snaps)
+        try:
+            data = trial.load(conn, video_column)
+        except trial.TrialError as e:
+            raise StageError(str(e)) from None
+        inputs = _segment_inputs(conn, param_id, snaps, newest, data.views_snapshot)
+        last = last_segment_run(conn)
+    if last is not None and last[1].get("inputs") == inputs:
+        return {"unchanged": True, "same_as_run": last[0], **last[1]}
+    c = trial.compute(data)
+    segs = lists.segments(list(c.members), c.views,
+                          lists.song_lists(c.grouping.song_of, matched), rule)
+    with pipeline_run(catalog, "segment") as run:
+        run.snapshot_ids.extend(sorted({*inputs["frozen"], *inputs["lists"], *inputs["searches"],
+                                        *([data.views_snapshot] if data.views_snapshot else [])}))
+        rows = []
+        for rid in sorted(c.recs):
+            song = c.grouping.song_of[rid]
+            sg = segs[song]
+            rows.append({"run_id": run.id, "recording_id": rid, "song_id": song,
+                         "is_original": c.originals[song] == rid,
+                         "decade": trial.song_decade(c, song), "views": sg.views,
+                         "list_score": sg.list_score, "lists": list(sg.lists),
+                         "popular_by_views": sg.by_views, "popular_by_lists": sg.by_lists,
+                         "segment": sg.segment})
+        with catalog.begin() as conn:
+            for i in range(0, len(rows), 5000):
+                conn.execute(insert(popularity), rows[i:i + 5000])
+        run.report.update({"inputs": inputs, "rule": {"views": rule.views, "lists": rule.lists},
+                           **lists_trial.segment_summary(c, segs, values.get("P-11"))})
+    return run.report

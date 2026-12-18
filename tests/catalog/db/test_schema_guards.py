@@ -68,6 +68,10 @@ def populate(conn, sql) -> dict[str, int]:
     sql(conn, "INSERT INTO view_check (review_item_id, recording_id, automated_views, "
               "automated_uploads, verdict, decision_id) VALUES (:i, :e, 5, '[]', 'confirmed', :d)",
         i=ids["item"], e=ids["recording"], d=ids["decision"])
+    sql(conn, "INSERT INTO popularity (run_id, recording_id, song_id, is_original, decade, "
+              "views, list_score, lists, popular_by_views, popular_by_lists, segment) "
+              "VALUES (:r, :e, :e, true, '1970s', 5, 2, '{list_a,list_b}', false, true, "
+              "'popular')", r=ids["run"], e=ids["recording"])
     return ids
 
 
@@ -235,3 +239,31 @@ def test_app_role_cannot_insert_through_current_view(app_conn, sql, rejected):
         sql(app_conn, "INSERT INTO field_value_current (entity_type, entity_id, field, status, "
                       "method, method_version, run_id) VALUES ('recording', 1, 'x', 'proposed', "
                       "'m', '1', 1)")
+
+
+def test_popularity_segment_must_follow_its_signals(app_conn, sql, rejected):
+    """Design §14.1 step 5: popular exactly when popular by views or by lists."""
+    ids = populate(app_conn, sql)
+    with rejected(app_conn, "popularity_check"):
+        sql(app_conn, "INSERT INTO popularity (run_id, recording_id, song_id, is_original, "
+                      "decade, list_score, lists, popular_by_views, popular_by_lists, segment) "
+                      "VALUES (:r, :e, :e, true, '1970s', 0, '{}', false, false, 'popular')",
+            r=ids["run"], e=ids["recording"])
+
+
+def test_parameter_set_2_holds_the_signed_off_p08(app_conn, sql):
+    """D-1 step 2 (product owner, 2026-12-17): set 2 has the new P-08 and P-11; set 1 keeps
+    the old proposal."""
+    rows = dict(sql(app_conn, 'SELECT id, "values" FROM parameter_set ORDER BY id').all())
+    assert rows[1]["P-08"]["share"] == 0.10
+    assert rows[2]["P-08"]["views"] == 1_000_000 and rows[2]["P-08"]["lists"] == 2
+    assert rows[2]["P-11"] == 10_000 and rows[2]["P-05"] == rows[1]["P-05"]
+
+
+def test_day_1_lists_are_registered_as_popularity_only(app_conn, sql):
+    """Rule 7: list sources are popularity only and have no tier."""
+    rows = sql(app_conn, "SELECT name, tier, usage_notes FROM source "
+                         "WHERE name LIKE 'list\\_%' ORDER BY name").all()
+    assert [r.name for r in rows] == ["list_bhoole_bisre_geet", "list_binaca_geetmala",
+                                      "list_chhaya_geet", "list_purani_filmon_ka_sangeet"]
+    assert all(r.tier is None and r.usage_notes.startswith("Popularity only") for r in rows)

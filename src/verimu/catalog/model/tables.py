@@ -269,6 +269,24 @@ popularity_match = Table(
     _ts(),
 )
 
+popularity = Table(
+    "popularity", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("run_id", BigInteger, ForeignKey("pipeline_run.id"), nullable=False),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), nullable=False),
+    Column("song_id", BigInteger, ForeignKey("recording.id"), nullable=False),
+    Column("is_original", Boolean, nullable=False),
+    Column("decade", Text, nullable=False),
+    Column("views", BigInteger),
+    Column("list_score", Integer, nullable=False),
+    Column("lists", ARRAY(Text), nullable=False),
+    Column("popular_by_views", Boolean, nullable=False),
+    Column("popular_by_lists", Boolean, nullable=False),
+    Column("segment", Text, nullable=False),
+    _ts(),
+)
+"""One row per recording per segment run (design §14.1, migration 0008)."""
+
 entity_origin = Table(
     "entity_origin", metadata,
     Column("entity_type", Text, primary_key=True),
@@ -318,7 +336,7 @@ HISTORY_TABLES: tuple[str, ...] = (
     "field_value", "field_value_source", "field_value_check",
     "decision", "merge_event", "grade",
     "baseline_sample", "baseline_member", "baseline_label", "popularity_match",
-    "entity_origin", "comparison_key", "view_check",
+    "entity_origin", "comparison_key", "view_check", "popularity",
 )
 """Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
 

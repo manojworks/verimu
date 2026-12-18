@@ -56,9 +56,12 @@ def test_duplicate_and_unknown_sources_refused(app_conn):
         sources.get_source(app_conn, "nope")
 
 
-def test_parameter_set_one_matches_spec(app_conn):
+def test_current_parameter_set_matches_spec(app_conn):
+    """Spec §10; set 2 (migration 0008) adds the signed-off P-08 and P-11 to set 1."""
     set_id, values = parameters.current_parameter_set(app_conn)
-    assert set_id == 1
+    assert set_id == 2
+    assert values["P-08"]["views"] == 1_000_000 and values["P-08"]["lists"] == 2
+    assert values["P-11"] == 10_000
     assert values["P-01"] == ["title", "album", "release_year", "singers", "music_director",
                               "lyricist"]
     assert (values["P-02"], values["P-04"], values["P-05"], values["P-07"]) == (2, 0.9, 0.97, 30)

@@ -1,5 +1,5 @@
 # Implementation plan: Milestone M1 (Foundations)
-Author: Manoj Saxena. Status: in progress: slices 1–5 and the popularity trial delivered; D-1 signed off 2026-12-17; WP8 (slice 6) next. Date: 2026-12-09.
+Author: Manoj Saxena. Status: in progress: slices 1–5, the popularity trial and slice 6a delivered; slice 6b next. Date: 2026-12-09.
 Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
@@ -19,7 +19,8 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP7 Seed | 4 | done | 9f8e944 | Checked on a local copy of the real data. |
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
-| WP8 Popularity: lists, segment, focus set, baseline draw | 6 | in progress | | Slice 6 proposal reviewed 2026-12-18 ([doc](https://claude.ai/artifact/6bmJ4vdwfCwuV5oBmW9zsZ)). Built on fixtures; real draws after slice 7. Needs the four day-1 lists collected. |
+| WP8 Popularity: lists, matching, segments (6a) | 6a | done | | Migration 0008 (four list sources, parameter set 2, `popularity`, watch-list view); `ingest lists`, `lists match`, `segment`, list part of `segment --trial`. Tested on a fixture catalog. Real run waits for the four lists. |
+| WP8 Focus set, baseline draw, baseline screen (6b) | 6b | not started | | Slice 6 proposal reviewed 2026-12-18 ([doc](https://claude.ai/artifact/6bmJ4vdwfCwuV5oBmW9zsZ)). Real draws after slice 7. |
 | WP10 Deployment and operations | 7 | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 

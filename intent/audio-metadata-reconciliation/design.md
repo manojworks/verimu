@@ -211,7 +211,7 @@ Related tables:
 - `field_value_check(field_value_id, check, result, evidence jsonb)` records lyrics and audio checks (pass, fail or not checkable).
 
 **History tables and working tables (G-6)**
-- **History tables** are append-only: `parameter_set`, `source_history`, `source_snapshot` (once closed), `source_record`, `snapshot_freeze`, the entity tables (`recording`, `work`, `album`, `person`), `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade`, `baseline_sample`, `baseline_member`, `baseline_label` and `popularity_match`.
+- **History tables** are append-only: `parameter_set`, `source_history`, `source_snapshot` (once closed), `source_record`, `snapshot_freeze`, the entity tables (`recording`, `work`, `album`, `person`), `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade`, `baseline_sample`, `baseline_member`, `baseline_label`, `popularity_match`, `view_check` and `popularity`.
 - A change to parameters is a new `parameter_set`; earlier sets never change, so every run stays reproducible.
 - **Working tables** may change: `source` (the registry's current state; every change is also appended to `source_history`), `pipeline_run` (its status when it finishes), `review_item` (its `state` moves from open to done or superseded), and `curator`. Their changes need no history, because every outcome that matters is recorded in a history table: a review item is closed by a `decision` row.
 
@@ -246,6 +246,8 @@ Related tables:
 | `baseline_member` | `sample_id, recording_id, source_record_id, segment, decade, review_item_id` |
 | `baseline_label` | `sample_id, recording_id, field, value, decision_id, created_at` (append-only; G-5). One decision per field carries that field's evidence. |
 | `popularity_match` | `list_entry_record_id, recording_id, score, run_id or decision_id` |
+| `popularity` | `run_id, recording_id, song_id, is_original, decade, views, list_score, lists, popular_by_views, popular_by_lists, segment` (append-only; one row per recording per segment run; migration 0008, §14.1 step 5). The run's `snapshot_ids` name the frozen, view, search and list snapshots used. |
+| `popularity_watch_list` (view) | Songs with list score 1 in the latest segment run, with each matching list entry as the list gives it (§14.1 step 5). |
 | `focus_set` | `id, version, rules jsonb, seed, parameter_set_id, reason, run_id, created_at` (append-only; one row per version, §14.2) |
 | `focus_member` | `focus_set_id, recording_id, reason (popular or drawn)` (append-only) |
 
@@ -753,7 +755,18 @@ Rules for the set of lists:
 - lists never count toward *agree*;
 - this keeps the popularity signal separate from the sources used for grading, as the spec requires.
 
-**3. Match list entries to recordings.** In M1, before the §7 scorer exists, a **simple matcher** is used (G-4): title key plus film key (§6), with year as a tie-breaker. From M2 the same blocking and scoring as external linking (§7) replace it. Matches at or above P-05 are applied automatically and stored in `popularity_match`. P-05 is the merge threshold, reused here for now; if the list trial cut shows it is too strict or too loose for list entries, list matching gets its own parameter. Ambiguous entries become `link_external` review items in band 5. Entries that match nothing are listed in the report and otherwise ignored.
+**List files (slice 6a).** Lists are collected in `config/popularity_list_template.csv` (UTF-8 CSV; product owner, 2026-12-17) and loaded with `verimu catalog ingest lists <file>`.
+- Columns: `list`, `entry_no`, `title`, `film`, `year`; optional `singers`, `music_director`, `rank`, `episode_date`, `source_url`. `singers` and `music_director` may hold several names separated by semicolons.
+- `list` names a registered list: `Bhoole Bisre Geet` is the source `list_bhoole_bisre_geet`. The four day-1 lists are registered by migration 0008. A later list is added with `verimu catalog source add`, with usage notes starting "Popularity only".
+- `list` plus `entry_no` identify an entry. A repeated pair, a missing or unknown column, or an unregistered list refuses the whole file.
+- Other bad rows (no title or film, a year that is not a year) are kept in the snapshot with their problems, reported, and never matched.
+- A file holds the whole of each list it names: the latest snapshot of a list replaces the earlier ones. An unchanged list gets no new snapshot.
+
+**3. Match list entries to recordings.** In M1, before the §7 scorer exists, a **simple matcher** is used (G-4): title key plus film key (§6), with year as a tie-breaker. From M2 the same blocking and scoring as external linking (§7) replace it. Matches at or above P-05 are applied automatically and stored in `popularity_match`. P-05 is the merge threshold, reused here for now; if the list trial cut shows it is too strict or too loose for list entries, list matching gets its own parameter. Ambiguous entries become `link_external` review items in band 5, created only after the focus draw and only where a candidate is a focus recording (FR-06). Until then they count for no song (product owner, 2026-12-17). Entries that match nothing are listed in the report and otherwise ignored.
+- **Rules (slice 6a, `verimu catalog lists match`):** a candidate shares the film (token-set similarity of the film and album keys at least 90) and the title (title keys at least 90). Its score is the lower of the two, from 0 to 1.
+- An entry is **matched** when every candidate scoring at least P-05 is in one song, or when the entry's year picks out one such song. The stored recording is the best scoring, then same year, then the original.
+- It is **ambiguous** when strong candidates lie in several songs, **weak** when no candidate reaches P-05, and **unmatched** when there is none. Weak entries are listed with the ambiguous ones.
+- An entry counts once per song: a remix and its original on one list give that list once.
 
 **4. List score.** A recording's list score is the number of distinct lists it appears on.
 

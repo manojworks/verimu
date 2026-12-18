@@ -65,7 +65,7 @@ class Loaded:
     titles: dict[int, str]
     album_names: dict[int, str]
     links: S.LinkCheck
-    views_snapshot: int
+    views_snapshot: int | None
     videos: dict[str, dict]
     unparsed_links: int
     searched: dict[int, dict] = field(default_factory=dict)
@@ -125,9 +125,12 @@ def searches(conn: Connection) -> dict[int, dict]:
     return out
 
 
-def load(conn: Connection, video_column: str = "video_url") -> Loaded:
+def load(conn: Connection, video_column: str = "video_url", require_views: bool = True
+         ) -> Loaded:
+    """Recordings, songs and view data from the catalog. Without `require_views`, a catalog
+    with no view-count snapshot loads with no videos (list matching needs no views)."""
     snap = latest_closed(conn, youtube_views.SOURCE_NAME)
-    if snap is None:
+    if snap is None and require_views:
         raise TrialError("No view-count snapshot yet: run `verimu catalog ingest views` first.")
     links, unparsed = video_links(conn, video_column)
 
@@ -168,7 +171,7 @@ def load(conn: Connection, video_column: str = "video_url") -> Loaded:
             for i in sorted(rec_ids)]
     videos = {r.source_record_key: r.payload for r in conn.execute(
         select(source_record.c.source_record_key, source_record.c.payload)
-        .where(source_record.c.snapshot_id == snap.id))}
+        .where(source_record.c.snapshot_id == snap.id))} if snap else {}
     album_names = {k: v for k, v in _names(conn, "album", albums.values()).items()
                    if isinstance(v, str)}
 
@@ -195,7 +198,8 @@ def load(conn: Connection, video_column: str = "video_url") -> Loaded:
     person_keys = {rid: tuple(sorted({key_of(person_names[p]) for p in ps
                                       if isinstance(person_names.get(p), str)}))
                    for rid, ps in people.items()}
-    return Loaded(recs, titles, album_names, links_check, snap.id, videos, unparsed,
+    return Loaded(recs, titles, album_names, links_check, snap.id if snap else None, videos,
+                  unparsed,
                   searched, lyrics_of, album_key_of, person_keys)
 
 

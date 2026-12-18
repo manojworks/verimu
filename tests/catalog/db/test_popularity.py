@@ -108,15 +108,6 @@ def test_ingest_views_and_trial(seeded, tmp_path):
     assert fifties["1M or more"] == 1
 
 
-def test_cut_without_trial_is_refused():
-    from typer.testing import CliRunner
-
-    from verimu.cli import app
-
-    result = CliRunner().invoke(app, ["catalog", "segment"])
-    assert result.exit_code == 1 and "D-1 step 2" in result.output
-
-
 SEARCH_RESULTS = {
     "AAAAAAAAAB1": (4_000_000, "Ek Do Teen - Film E | fan upload", ""),
     "AAAAAAAAAB2": (300_000, "Ek Do Teen cover", "Music by Laxmikant"),

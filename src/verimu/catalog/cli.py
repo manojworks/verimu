@@ -34,6 +34,8 @@ views_app = typer.Typer(no_args_is_help=True,
 app.add_typer(views_app, name="views")
 curator_app = typer.Typer(no_args_is_help=True, help="Curator accounts (design \u00a711.4).")
 app.add_typer(curator_app, name="curator")
+lists_app = typer.Typer(no_args_is_help=True, help="Curated popularity lists (design \u00a714.1).")
+app.add_typer(lists_app, name="lists")
 
 EvidenceOpt = Annotated[str, typer.Option("--evidence", help="Why the change is made.")]
 ByOpt = Annotated[str, typer.Option("--by", help="Who makes the change.")]
@@ -313,10 +315,17 @@ def segment(
     column: Annotated[str, typer.Option(help="Source column holding the video link.")]
     = "video_url",
 ) -> None:
-    """Popular / long-tail cut (design §14.1). Only the trial (part 1, views) exists yet."""
+    """Popular / long-tail cut (design §14.1). `--trial` reports only; without it, every
+    recording's segment is written as one run."""
     if not trial:
-        _fail("Only `segment --trial` is available: the cut itself needs the lists and the "
-              "boundary rule approved (D-1 step 2).")
+        try:
+            report = stages.segment(_app_engine(), column)
+        except stages.StageError as e:
+            _fail(str(e))
+        if report.get("unchanged"):
+            typer.echo(f"Inputs unchanged since run {report['same_as_run']}: nothing written.")
+        _print_segments(report)
+        return
     try:
         report = stages.segment_trial(_app_engine(), out, column)
     except stages.StageError as e:
@@ -337,6 +346,60 @@ def segment(
     for row in report["per_decade"]:
         typer.echo(f"{row['decade']:<8}" + "".join(f"{row[c]:>18}" for c in cols))
     typer.echo(f"Popular by views: {report['popular_by_views']} songs. Files in {out}/.")
+    if "lists" in report:
+        typer.echo("Lists (matched in memory; nothing stored):")
+        for name, x in report["lists"]["entries"].items():
+            typer.echo(f"  {name}: {x['entries']} entries, {x['matched']} matched, "
+                       f"{x['ambiguous']} ambiguous, {x['weak']} weak, "
+                       f"{x['unmatched']} unmatched, {x['bad']} bad rows")
+        _print_segments(report["lists"])
+
+
+def _print_segments(report: dict) -> None:
+    from verimu.catalog.popularity.lists_trial import DECADE_COLUMNS
+
+    typer.echo(f"{'decade':<8}" + "".join(f"{c:>17}" for c in DECADE_COLUMNS))
+    for row in report["per_decade"]:
+        typer.echo(f"{row['decade']:<8}" + "".join(f"{row[c]:>17}" for c in DECADE_COLUMNS))
+    typer.echo(f"Popular originals: {report['popular_originals']}, long-tail: "
+               f"{report['long_tail_originals']} (P-11 = {report['P-11']}).")
+    if report["popular_exceeds_P11"]:
+        typer.echo("Popular originals exceed P-11: the product owner decides whether to raise "
+                   "P-11 or keep the highest-ranked (FR-05).")
+
+
+@ingest_app.command("lists")
+def ingest_lists(
+    file: Annotated[Path, typer.Argument(help="A list file made from "
+                                              "config/popularity_list_template.csv.")],
+) -> None:
+    """Snapshot the curated lists in a UTF-8 CSV file (design \u00a714.1 step 2)."""
+    try:
+        report = stages.ingest_lists(_app_engine(), file)
+    except stages.StageError as e:
+        _fail(str(e))
+    for name, x in report["lists"].items():
+        state = "unchanged" if x["unchanged"] else f"snapshot {x['snapshot']}"
+        typer.echo(f"{name}: {x['entries']} entries, {x['bad_rows']} bad rows ({state}).")
+    for bad in report["bad_rows"][:50]:
+        typer.echo(f"  line {bad['line']}: {bad['list']} entry {bad['entry_no']}: "
+                   f"{'; '.join(bad['problems'])}")
+    if len(report["bad_rows"]) > 50:
+        typer.echo(f"  ... and {len(report['bad_rows']) - 50} more (see the run report).")
+
+
+@lists_app.command("match")
+def lists_match() -> None:
+    """Match list entries to recordings; store the clear matches (design \u00a714.1)."""
+    try:
+        report = stages.lists_match(_app_engine())
+    except stages.StageError as e:
+        _fail(str(e))
+    for name, x in report["per_list"].items():
+        typer.echo(f"{name}: {x['entries']} entries, {x['matched']} matched, "
+                   f"{x['ambiguous']} ambiguous, {x['weak']} weak, {x['unmatched']} unmatched, "
+                   f"{x['bad']} bad rows.")
+    typer.echo(f"New matches stored: {report['new_matches']}.")
 
 
 @snapshot_app.command("freeze")

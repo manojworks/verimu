@@ -68,6 +68,14 @@ def open_snapshot(conn: Connection, source_name: str, adapter_version: str,
     ).scalar_one()
 
 
+def snapshot_digest(records: Iterable[tuple[str, Any]]) -> str:
+    """The hash `write_records` would give these records, without writing them."""
+    digest = hashlib.sha256()
+    for key, payload in records:
+        digest.update(f"{key}\x1f{content_hash(canonical_json(payload))}\n".encode())
+    return digest.hexdigest()
+
+
 def write_records(conn: Connection, snapshot_id: int,
                   records: Iterable[tuple[str, Any]]) -> tuple[int, str]:
     """Store (key, payload) records in the order given. Returns the record count and the
