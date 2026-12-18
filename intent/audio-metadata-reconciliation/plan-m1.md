@@ -20,7 +20,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
 | WP8 Popularity: lists, matching, segments (6a) | 6a | done | 83e2200 | Migration 0008 (four list sources, parameter set 2, `popularity`, watch-list view); `ingest lists`, `lists match`, `segment`, list part of `segment --trial`. Tested on a fixture catalog. Real run waits for the four lists. |
-| WP8 Focus set, baseline draw, baseline screen (6b) | 6b | done | | Migration 0009 (`focus_set`, `focus_member`); `focus draw`, `focus grow`, `baseline draw`; baseline screen (all fields, shared citation, split time). End-to-end fixture run reproducible. Real draws after slice 7. Name suggestions while typing not built. |
+| WP8 Focus set, baseline draw, baseline screen (6b) | 6b | done | 62ea38c | Migration 0009 (`focus_set`, `focus_member`); `focus draw`, `focus grow`, `baseline draw`; baseline screen (all fields, shared citation, split time). End-to-end fixture run reproducible. Real draws after slice 7. Name suggestions while typing not built. |
 | WP10 Deployment and operations | 7 | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
