@@ -19,8 +19,8 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP7 Seed | 4 | done | 9f8e944 | Checked on a local copy of the real data. |
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
-| WP8 Popularity: lists, segment, focus set, baseline draw | 6 | ready | | D-1 signed off 2026-12-17. Needs the four day-1 lists collected into the template. |
-| WP10 Deployment and operations | | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
+| WP8 Popularity: lists, segment, focus set, baseline draw | 6 | in progress | | Slice 6 proposal reviewed 2026-12-18 ([doc](https://claude.ai/artifact/6bmJ4vdwfCwuV5oBmW9zsZ)). Built on fixtures; real draws after slice 7. Needs the four day-1 lists collected. |
+| WP10 Deployment and operations | 7 | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
 ## 1. Scope
@@ -46,7 +46,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 | G-2 | Search (§11.6) and popularity-list matching (§14.1) need comparison keys, which §6 places in M2. | Bring §6 steps 1–5 into M1: script detection, Devanagari and Roman normalization, the cross-script key and similarity. Transliteration proposals (step 6) stay in M2. |
 | G-3 | The seed needs persons for the credit fields, but person merges must always be reviewed (FR-23). | The seed creates **one person per distinct raw spelling** (after NFC and whitespace trimming), so nothing is merged automatically. M3 proposes the merges for review. |
 | G-4 | The baseline draw needs popularity segments, which need the curated lists ingested and matched. Neither is listed in M1. | Add a `popularity_lists` adapter that reads a spreadsheet template the product owner fills in. Add a simple matcher: title key plus film key, with year as a tie-breaker. At or above P-05 it matches automatically; ambiguous entries become `link_external` items in band 5. |
-| G-5 | §5.4 has no table for baseline truth labels, and does not say how a baseline item is laid out. | Add `baseline_sample(id, seed, drawn_at, parameter_set_id)`, `baseline_member(sample_id, recording_id, source_record_id, segment, decade)` and an append-only `baseline_label(member_id, field, value, evidence_kind, citation, justification, decision_id)`. Use **one item per record**: the screen shows an identity anchor (title and film from the snapshot, plus the first line of the lyrics), and the curator enters or confirms all six core fields. The anchor fields are shown; the other four are hidden, so the curator is not led by them. |
+| G-5 | §5.4 has no table for baseline truth labels, and does not say how a baseline item is laid out. | Add `baseline_sample(id, seed, drawn_at, parameter_set_id)`, `baseline_member(sample_id, recording_id, source_record_id, segment, decade)` and an append-only `baseline_label(member_id, field, value, evidence_kind, citation, justification, decision_id)`. Use **one item per record**: the screen shows an identity anchor (title and film from the snapshot, plus the first line of the lyrics), and the curator enters or confirms all six core fields. The anchor fields are highlighted; the other four are shown below them (product owner, 2026-12-17; first proposed hidden). |
 | G-6 | "Append-only" does not say which tables. `review_item.state` has to change. | **History tables:** `source_history`, `source_snapshot` (once closed), `source_record`, `field_value`, `field_value_source`, `field_value_check`, `decision`, `merge_event`, `grade` and `baseline_label`. **Working tables:** `review_item`, `curator` and sessions, which may change. |
 | G-7 | The source database's schema is not documented. | First task: a read-only survey (WP3) that produces a column-to-field mapping file. The mapping is reviewed before the seed runs. |
 | G-8 | Decades for the popularity cut and the baseline strata come from the release years in the noisy snapshot. | Accept this and disclose it in the report. Records with no usable year are cut against the whole catalog (§14.1). |
@@ -125,16 +125,16 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
 - **Other uploads and checks.** `verimu catalog views sample|search|checks` (design §14.1): a 500-song pre-1990 sample whose other uploads are searched about 95 songs a day, and band 5 upload-count checks for curators (1950s to 1980s) with an agreement metric on the home page.
 - **Popularity table (for production use).** The `segment` step writes `popularity` rows, one per recording per run: song (the recording group of design §14.1), total views, list score, popular by views, popular by lists, segment, and the snapshots used. It is append-only, and the newest run is the current answer. Popularity is added to the catalog export (design §15) and to a public view, so other packages read it from there and never from the raw snapshots.
 - **Monthly refresh of view counts.** `verimu catalog ingest views --refresh` re-reads the counts of every known video, both the linked ones and the uploads already found by search, as a new dated snapshot: 1 quota unit per 50 videos, about 1,500 units a month. Searching (100 units a song) is done once per song and is not repeated. The refresh keeps stored counts within the YouTube API terms (about 30 days); the Release permissions review confirms which data may be kept longer (video ids, our derived popularity).
-- **Template.** A spreadsheet template for lists, one row per entry: list, publisher, kind, date, title, film, year.
+- **Template.** `config/popularity_list_template.csv` (UTF-8), one row per entry: `list`, `entry_no`, `title`, `film`, `year`; optional `singers`, `music_director` (several names separated by semicolons), `rank`, `episode_date`, `source_url`. `list` and `entry_no` together identify an entry; ingest refuses a repeated pair.
 - **Ingest.** `verimu catalog ingest lists` reads the template. Each list becomes a snapshot.
 - **Match.** `verimu catalog lists match` matches entries to recordings and creates band 5 review items for ambiguous ones.
-- **Trial cut.** `verimu catalog segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under the two-list floor, by lists, by views and combined. It also reports the single-list watch list per decade and per list. It writes nothing to the catalog. The product owner reviews these figures before the segments are used ([d1-popularity-proposal.md](d1-popularity-proposal.md) §6).
+- **Trial cut.** `verimu catalog segment --trial` reports, per decade, the matches per list, the recordings on 0, 1, 2, 3 and more lists, and the popular share under the two-list floor, by lists, by views and combined. It also reports the single-list watch list per decade and per list. It writes nothing to the catalog. The product owner reviews these totals, not individual songs, before the segments are used ([d1-popularity-proposal.md](d1-popularity-proposal.md) §6): is the popular share per decade plausible; are ambiguous and unmatched entries few enough, or does list matching need its own threshold instead of P-05; do popular originals exceed P-11 (then raise P-11 or keep the highest-ranked, FR-05). Their approval releases the segments for the focus draw.
 - **Segment.** `verimu catalog segment` computes list scores and segments with the two-list floor, and writes the single-list watch list. It is recorded as a run, and reruns whenever a list is added (design §14.1).
 - **Focus set.** `verimu catalog focus draw` draws the focus set (design §14.2; spec FR-05): originals only, every popular recording, then a seeded long-tail draw stratified by decade, up to P-11 (about 10,000). A migration adds the `focus_set` and `focus_member` tables and parameter set 2 with P-11 and the signed-off P-08 (1,000,000 views, or two or more lists; no per-decade share). Parameter set 1 keeps the old proposed P-08, since parameter sets never change.
 - **Draw.** `verimu catalog baseline draw` draws P-10 records from the focus set in the frozen snapshot:
   - half popular, half long-tail, spread across decades in proportion to their size within each segment;
   - with a stored seed, so the same seed gives the same sample;
-  - creating one blind band-3 item per record.
+  - creating one band-3 item per record.
 
 ### WP9. Curator web app
 - FastAPI, Jinja2 and HTMX. Devanagari uses the operating system's fonts (design §11.4a).
@@ -147,7 +147,7 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
   - in M1 it holds band 3 (baseline), `curator_raised` items (bands 1 and 5) and `link_external` items (band 5).
 - **Item screen (§11.2):**
   - a generic layout;
-  - a baseline layout, with the anchor fields shown and the other fields blind (G-5);
+  - a baseline layout: the anchor fields highlighted, the other four core fields shown below them, one shared citation with per-field overrides (G-5);
   - the evidence form (citation or curator assertion);
   - the actions;
   - creating a new person or album within a decision;
@@ -208,7 +208,7 @@ WP0 ─► WP1 ─► WP2 ─► WP3 ─► WP4 ─► WP5 ─► WP7 ─► WP8
 - **Baseline draw:**
   - the same seed gives the same sample;
   - the segment split is exact, and the decade spread is proportional;
-  - a template test checks that the hidden fields never render on a baseline item.
+  - a template test checks every core field renders on a baseline item, the four source fields below the highlighted ones.
 - **Queue:** band order and the FR-41 tie-breaks (AC-12, queue part).
 - **Time logging:** the idle cap, and that weekly totals equal the sum of `seconds_spent` (AC-12, capacity part).
 - **Decisions:** citation or assertion is required, and an assertion needs a justification. A correction supersedes the old value and keeps it in the history.

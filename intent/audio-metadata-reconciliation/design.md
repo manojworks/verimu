@@ -151,7 +151,7 @@ Covers FR-01, FR-02, FR-03 and FR-60.
 | `audio_inventory` | Audio store | Path, SHA-256, size, format, duration, embedded tags, Chromaprint fingerprint. The audio itself is copied to `audio/<sha256>` (A-6). | SHA-256 |
 | `musicbrainz` | MusicBrainz web service, queried per candidate and kept to 1 request/second | Each JSON response, with request URL and time | MusicBrainz ID (recording, release group, artist) |
 | `wikidata` | Wikidata SPARQL endpoint | Query results, including statement references | Q-ID and property |
-| `popularity_lists` | A spreadsheet template the product owner fills in, one row per list entry: list, publisher, kind, date, title, film, year (§14.1) | Each list's entries, one snapshot per list | List ID and entry number |
+| `popularity_lists` | A spreadsheet template the product owner fills in, one row per list entry, as UTF-8 CSV: list, entry number, title, film, year; optional singers, music director, rank, episode date, source URL (§14.1) | Each list's entries, one snapshot per list | List ID and entry number |
 
 **Source survey and mapping (G-7).** The source database's schema is not documented. Before the first ingest, `verimu catalog survey pg` reads it with the read-only role and reports tables, columns, types, primary keys, row counts, null rates, encoding problems and which columns hold lyrics. It writes a draft `config/source_mapping.yaml`, which maps source columns to catalog fields. The mapping is reviewed by hand before the seed (§5.6) runs, and its version is recorded on every seeded value.
 
@@ -511,12 +511,14 @@ One screen per item, with no other tools needed (NFR-05):
 - related records (same album, same people);
 - check results, and the inline audio player for audio items.
 
-**Blind items.** Audit and baseline items hide the pipeline's chosen value and confidence (FR-44).
+**Blind items.** Audit items hide the pipeline's chosen value and confidence (FR-44). Baseline items are not blind (below).
 
 **Baseline items (G-5).** There is one baseline item per sampled record, not one per field, so the curator researches a song once.
 - The screen shows an **identity anchor** from the frozen snapshot: the title, the film or album, and the first line of the lyrics. This tells the curator which song it is.
-- The curator confirms or corrects the title and the film or album, and enters the other four core fields (release year, singers, music director, lyricist) from their own research. The snapshot's values for those four are hidden, so the curator is not led by them.
-- Each field gets its own evidence (citation or curator assertion) and is stored as a `baseline_label`. Labels never change catalog values (spec FR-60).
+- **All six core fields are shown (product owner, 2026-12-17).** The anchor fields are highlighted at the top; the snapshot's release year, singers, music director and lyricist are shown below them. The curator confirms or corrects each field from their own research.
+  - Showing the source values risks labels leaning toward them, which would make the baseline error rate read low. The report discloses that labels were made with the source values in view. If agreement with the source looks too high, the product owner revisits hiding the four fields.
+- Each field gets its own evidence (citation or curator assertion) and is stored as a `baseline_label`. One *same citation for all fields* box fills every field's evidence; any field can override it. *Unknown* needs no evidence. The item's logged time is split evenly across its decisions (AC-12).
+- **Labels are text and never create entities (product owner, 2026-12-18).** Name pickers suggest existing people and albums, but a label never creates a person or album and never changes a catalog value (spec FR-60). New people, albums and other entities come only through the entity-creation workflow (E-2, §22).
 
 **Actions** (FR-43): accept, enter, reject, mark unknown, confirm merge, split merge. The evidence form requires one of:
 - **citation**: free text plus an optional URL;
@@ -663,7 +665,7 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 
 **Baseline workflow (FR-60, FR-61)**
 1. `verimu catalog baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records **from the focus set** (§14.2) with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
-2. The curator verifies each sampled record field by field, as one blind band-3 item per record (§11.2). The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
+2. The curator verifies each sampled record field by field, as one band-3 item per record (§11.2), with the source values in view. The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
 5. **When the segments change after the draw** (a list is added, §14.1): each baseline record keeps the segment it was drawn under (`baseline_member.segment`), so before and after compare like with like. The sample is not redrawn. The report states how many baseline records have changed segment since the draw. The fresh sample is drawn on the segments current at that time.
@@ -803,7 +805,7 @@ The focus set is drawn by `verimu catalog focus draw`, after the popularity segm
 - Single-reviewer share.
 - Capacity: hours used against budget, backlog per band, projected weeks.
 - Unlinked audio and missing core fields.
-- **Disclosures:** one-curator mode, and the baseline and cleanup having the same reviewer (spec FR-60).
+- **Disclosures:** one-curator mode, the baseline and cleanup having the same reviewer (spec FR-60), and baseline labels made with the source values in view (§11.2).
 
 ## 15. Export
 Covers FR-53 and AC-11.
@@ -940,6 +942,8 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 
 ## 22. Future enhancements
 Recorded for later increments. These are not part of M1.
+
+**E-2 Entity-creation workflow (product owner, 2026-12-18).** A separate workflow, planned as a slice after deployment, for creating new people (singers, actors, music directors, lyricists), albums and other catalog entities, with its own evidence and review. Baseline labels and list ingest never create entities.
 
 **E-1 Formal, hardened login.** It replaces the simple LAN login of §11.4. It is needed before the app is reachable from beyond the LAN (VPN or internet), or when there are more reviewers than people who know each other. It covers:
 - HTTPS everywhere: a reverse proxy (Caddy) with a certificate from an internal certificate authority, or a public certificate. This is the former G-10 resolution;
