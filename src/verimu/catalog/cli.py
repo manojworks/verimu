@@ -36,6 +36,10 @@ curator_app = typer.Typer(no_args_is_help=True, help="Curator accounts (design \
 app.add_typer(curator_app, name="curator")
 lists_app = typer.Typer(no_args_is_help=True, help="Curated popularity lists (design \u00a714.1).")
 app.add_typer(lists_app, name="lists")
+focus_app = typer.Typer(no_args_is_help=True, help="The focus set (design \u00a714.2).")
+app.add_typer(focus_app, name="focus")
+baseline_app = typer.Typer(no_args_is_help=True, help="The baseline sample (design \u00a714).")
+app.add_typer(baseline_app, name="baseline")
 
 EvidenceOpt = Annotated[str, typer.Option("--evidence", help="Why the change is made.")]
 ByOpt = Annotated[str, typer.Option("--by", help="Who makes the change.")]
@@ -386,6 +390,54 @@ def ingest_lists(
                    f"{'; '.join(bad['problems'])}")
     if len(report["bad_rows"]) > 50:
         typer.echo(f"  ... and {len(report['bad_rows']) - 50} more (see the run report).")
+
+
+@focus_app.command("draw")
+def focus_draw(
+    seed: Annotated[int, typer.Option(help="Seed for the long-tail draw; stored.")],
+    approval: Annotated[str, typer.Option(
+        help="The product owner's approval of the trial cut, e.g. 'product owner, "
+             "2027-01-10'.")],
+) -> None:
+    """Draw focus set version 1 from the latest segments (design \u00a714.2)."""
+    try:
+        r = stages.focus_draw(_app_engine(), seed, approval)
+    except stages.StageError as e:
+        _fail(str(e))
+    typer.echo(f"Focus set version 1: {r['members']} recordings ({r['popular']} popular, "
+               f"{r['drawn']} long-tail drawn, P-11 = {r['P-11']}).")
+    typer.echo("Long-tail per decade: " + ", ".join(f"{k} {v}" for k, v in r["quotas"].items()))
+
+
+@focus_app.command("grow")
+def focus_grow(
+    reason: Annotated[str, typer.Option(help="Why, e.g. the list that was added.")],
+) -> None:
+    """Add newly popular originals as a new version; nothing is removed (FR-06)."""
+    try:
+        r = stages.focus_grow(_app_engine(), reason)
+    except stages.StageError as e:
+        _fail(str(e))
+    if r.get("unchanged"):
+        typer.echo(f"Nothing to add: version {r['version']} stays ({r['members']} recordings).")
+    else:
+        typer.echo(f"Focus set version {r['version']}: {r['members']} recordings "
+                   f"({r['added']} added).")
+
+
+@baseline_app.command("draw")
+def baseline_draw(
+    seed: Annotated[int, typer.Option(help="Seed for the draw; stored.")],
+) -> None:
+    """Draw the baseline sample (P-10) from the focus set; one band-3 item per record."""
+    try:
+        r = stages.baseline_draw(_app_engine(), seed)
+    except stages.StageError as e:
+        _fail(str(e))
+    typer.echo(f"Baseline sample {r['sample']}: {r['records']} records from focus set "
+               f"version {r['focus_version']}.")
+    for segment, per in r["per_segment_decade"].items():
+        typer.echo(f"  {segment}: " + ", ".join(f"{k} {v}" for k, v in per.items()))
 
 
 @lists_app.command("match")

@@ -23,21 +23,27 @@ from .conftest import create_source_db
 from .seed_data import MAPPING_PATH
 
 
-@pytest.fixture
-def catalog(admin_url, fresh_catalog, tmp_path):
-    url = create_source_db(admin_url, f"verimu_source_lists_{tmp_path.name[-12:].lower()}"
-                           .replace("-", "_"), F.source_sql())
+def build_fixture_catalog(admin_url, engine, folder, name: str):
+    """Ingest the fixture source and lyrics, freeze, seed and ingest the view counts."""
+    url = create_source_db(admin_url, name, F.source_sql())
     mapping = load_mapping(MAPPING_PATH)
     src = pg_source.make_source_engine(url)
-    stages.ingest_pg(fresh_catalog, src, mapping.raw)
+    stages.ingest_pg(engine, src, mapping.raw)
     src.dispose()
-    roman, deva = F.lyrics_folders(tmp_path)
-    stages.ingest_lyrics(fresh_catalog, "roman", roman, None)
-    stages.ingest_lyrics(fresh_catalog, "devanagari", deva, None)
-    stages.freeze(fresh_catalog)
-    stages.seed(fresh_catalog, mapping)
-    stages.ingest_views(fresh_catalog, F.fake_fetch)
-    return fresh_catalog
+    folder.mkdir(parents=True, exist_ok=True)
+    roman, deva = F.lyrics_folders(folder)
+    stages.ingest_lyrics(engine, "roman", roman, None)
+    stages.ingest_lyrics(engine, "devanagari", deva, None)
+    stages.freeze(engine)
+    stages.seed(engine, mapping)
+    stages.ingest_views(engine, F.fake_fetch)
+    return engine
+
+
+@pytest.fixture
+def catalog(admin_url, fresh_catalog, tmp_path):
+    return build_fixture_catalog(admin_url, fresh_catalog, tmp_path, "verimu_source_lists_"
+                                 + tmp_path.name[-12:].lower().replace("-", "_"))
 
 
 def recording_of(conn, song_key: str) -> int:

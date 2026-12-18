@@ -287,6 +287,26 @@ popularity = Table(
 )
 """One row per recording per segment run (design §14.1, migration 0008)."""
 
+focus_set = Table(
+    "focus_set", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("version", Integer, nullable=False),
+    Column("rules", JSONB, nullable=False),
+    Column("seed", BigInteger, nullable=False),
+    Column("parameter_set_id", Integer, ForeignKey("parameter_set.id"), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("run_id", BigInteger, ForeignKey("pipeline_run.id"), nullable=False),
+    _ts(),
+)
+"""One row per focus-set version (design §14.2, migration 0009)."""
+
+focus_member = Table(
+    "focus_member", metadata,
+    Column("focus_set_id", Integer, ForeignKey("focus_set.id"), primary_key=True),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), primary_key=True),
+    Column("reason", Text, nullable=False),
+)
+
 entity_origin = Table(
     "entity_origin", metadata,
     Column("entity_type", Text, primary_key=True),
@@ -337,6 +357,7 @@ HISTORY_TABLES: tuple[str, ...] = (
     "decision", "merge_event", "grade",
     "baseline_sample", "baseline_member", "baseline_label", "popularity_match",
     "entity_origin", "comparison_key", "view_check", "popularity",
+    "focus_set", "focus_member",
 )
 """Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
 

@@ -18,7 +18,7 @@ from sqlalchemy import Connection, Engine, select
 from starlette.middleware.sessions import SessionMiddleware
 
 from verimu.catalog.model.tables import source_record
-from verimu.catalog.review import auth, queue, timelog, view, viewcheck
+from verimu.catalog.review import auth, baseline, queue, timelog, view, viewcheck
 from verimu.catalog.review.decisions import (
     ACTIONS,
     Credits,
@@ -37,7 +37,9 @@ from verimu.catalog.review.fields import (
 
 HERE = Path(__file__).parent
 SESSION_HOURS = 12
-BLIND_KINDS = ("audit", "baseline")
+BLIND_KINDS = ("audit",)
+"""Kinds that hide the pipeline's value (FR-44). Baseline items show the source values
+(product owner, 2026-12-17) and have their own screen."""
 
 
 class NeedsChoice(Exception):
@@ -141,7 +143,9 @@ def create_app(engine: Engine, session_secret: str,
                 rid = (it.target or {}).get("entity_id")
                 rows.append((it, song_line(conn, int(rid)) if rid else None))
             checks = viewcheck.metrics(conn)
+            done, total = baseline.progress(conn)
             return page(request, conn, "home.html", cur, counts=queue.open_counts(conn),
+                        baseline_done=done, baseline_total=total,
                         kinds=queue.open_kind_counts(conn),
                         view_checks=checks if checks.checked or checks.open else None,
                         rows=rows, filters=f, query=urlencode(f.as_query()),
@@ -201,6 +205,14 @@ def create_app(engine: Engine, session_secret: str,
                 "singers": view.display(conn, "singers", singers.value) if singers else "",
                 "query": " ".join(x for x in (song.title, song.album) if x)}
 
+    def baseline_context(conn: Connection, item) -> dict[str, Any]:
+        rid = int(item.target["entity_id"])
+        done, total = baseline.progress(conn)
+        return {"item": item, "rid": rid, "song": song_line(conn, rid),
+                "shown": baseline.shown_values(conn, rid),
+                "first_line": baseline.first_lyric_line(conn, rid),
+                "done": done, "total": total}
+
     @app.get("/items/{item_id}", response_class=HTMLResponse)
     def item_page(request: Request, item_id: int):
         with engine.begin() as conn:
@@ -215,6 +227,10 @@ def create_app(engine: Engine, session_secret: str,
             stream = queue.Filters.from_query(dict(request.query_params)).in_stream(item.kind)
             query = urlencode(stream.as_query())
             left = queue.count_open(conn, stream)
+            if item.kind == "baseline":
+                return page(request, conn, "baseline.html", cur, timer=timer, error=None,
+                            form={}, query_string=query, stream_left=left,
+                            **baseline_context(conn, item))
             if item.kind == "view_check":
                 return page(request, conn, "view_check.html", cur, timer=timer, error=None,
                             form={}, query_string=query, stream_left=left,
@@ -251,6 +267,15 @@ def create_app(engine: Engine, session_secret: str,
                             message="No such review item.")
             conn.commit()  # end the read transaction; the decision gets its own
             error, choices = None, {}
+            if item.kind == "baseline":
+                try:
+                    with conn.begin():
+                        baseline.decide(conn, item_id, cur.id, form, timer)
+                except DecisionError as e:
+                    return page(request, conn, "baseline.html", cur, 422, timer=timer,
+                                error=str(e), form=form, query_string=query,
+                                **baseline_context(conn, item))
+                return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
             if item.kind == "view_check":
                 try:
                     with conn.begin():

@@ -22,15 +22,21 @@ from verimu.catalog.history.snapshots import (
     snapshot_digest,
     take_snapshot,
 )
-from verimu.catalog.model.tables import pipeline_run as run_table
 from verimu.catalog.model.tables import (
+    baseline_member,
+    baseline_sample,
+    entity_origin,
+    focus_member,
+    focus_set,
     popularity,
     popularity_match,
     review_item,
     source,
+    source_record,
     source_snapshot,
 )
-from verimu.catalog.popularity import lists, lists_trial, trial
+from verimu.catalog.model.tables import pipeline_run as run_table
+from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
 from verimu.catalog.review.view import current_value, names
@@ -462,4 +468,195 @@ def segment(catalog: Engine, video_column: str = "video_url") -> dict[str, Any]:
                 conn.execute(insert(popularity), rows[i:i + 5000])
         run.report.update({"inputs": inputs, "rule": {"views": rule.views, "lists": rule.lists},
                            **lists_trial.segment_summary(c, segs, values.get("P-11"))})
+    return run.report
+
+
+# --- Focus set and baseline draw (design §14.2, §14; slice 6b) ----------------------------
+
+FOCUS_METHOD = "focus-1"
+BASELINE_METHOD = "baseline-1"
+
+
+def _segment_rows(conn, run_id: int, recordings: set[int] | None = None):
+    q = select(popularity.c.recording_id, popularity.c.segment, popularity.c.decade,
+               popularity.c.is_original).where(popularity.c.run_id == run_id)
+    return [r for r in conn.execute(q.order_by(popularity.c.recording_id))
+            if recordings is None or r.recording_id in recordings]
+
+
+def _focus_candidates(conn, run_id: int) -> list[focus.Candidate]:
+    """Originals of the segment run, remix recordings excluded (design §14.2 step 1)."""
+    remixes = trial.remix_recordings(conn)
+    return [focus.Candidate(r.recording_id, r.segment, r.decade)
+            for r in _segment_rows(conn, run_id)
+            if r.is_original and r.recording_id not in remixes]
+
+
+def latest_focus_set(conn):
+    return conn.execute(select(focus_set).order_by(focus_set.c.version.desc()).limit(1)
+                        ).one_or_none()
+
+
+def focus_members(conn, focus_set_id: int) -> dict[int, str]:
+    return dict(conn.execute(select(focus_member.c.recording_id, focus_member.c.reason)
+                             .where(focus_member.c.focus_set_id == focus_set_id)
+                             .order_by(focus_member.c.recording_id)).all())
+
+
+def _run_snapshots(conn, run_id: int) -> list[int]:
+    return list(conn.execute(select(run_table.c.snapshot_ids)
+                             .where(run_table.c.id == run_id)).scalar_one())
+
+
+def _write_focus(conn, run_id: int, version: int, rules: dict[str, Any], seed: int,
+                 param_id: int, reason: str, members: dict[int, str]) -> int:
+    set_id = conn.execute(insert(focus_set).values(
+        version=version, rules=rules, seed=seed, parameter_set_id=param_id, reason=reason,
+        run_id=run_id).returning(focus_set.c.id)).scalar_one()
+    rows = [{"focus_set_id": set_id, "recording_id": r, "reason": why}
+            for r, why in sorted(members.items())]
+    for i in range(0, len(rows), 5000):
+        conn.execute(insert(focus_member), rows[i:i + 5000])
+    return set_id
+
+
+def focus_draw(catalog: Engine, seed: int, approval: str) -> dict[str, Any]:
+    """Draw focus set version 1 (design §14.2) from the latest segment run. `approval`
+    records the product owner's approval of the trial cut, which releases the segments."""
+    if not approval.strip():
+        raise StageError("Give the product owner's approval of the trial cut "
+                         "(for example \"product owner, 2027-01-10\").")
+    with catalog.connect() as conn:
+        existing = latest_focus_set(conn)
+        if existing is not None:
+            raise StageError(f"Focus set version {existing.version} exists; it is never "
+                             "redrawn. Use `verimu catalog focus grow` to add to it.")
+        last = last_segment_run(conn)
+        if last is None:
+            raise StageError("No segments yet: run `verimu catalog segment` first.")
+        param_id, values = current_parameter_set(conn)
+        size = values.get("P-11")
+        if not isinstance(size, int):
+            raise StageError(f"Parameter set {param_id} has no focus-set size P-11.")
+        candidates = _focus_candidates(conn, last[0])
+        snapshots = _run_snapshots(conn, last[0])
+    try:
+        drawn = focus.draw_focus(candidates, size, seed)
+    except focus.DrawError as e:
+        raise StageError(str(e)) from None
+    rules = {"method": FOCUS_METHOD, "segment_run": last[0], "P-11": size,
+             "candidates": "originals of the segment run; remix recordings excluded",
+             "long_tail": "seeded draw stratified by decade, proportional to the long-tail "
+                          "candidates; no year is its own stratum",
+             "candidate_count": len(candidates), "popular": drawn.popular,
+             "drawn": drawn.drawn, "quotas": drawn.quotas, "approval": approval.strip()}
+    with pipeline_run(catalog, "focus_draw") as run:
+        run.snapshot_ids.extend(snapshots)
+        with catalog.begin() as conn:
+            set_id = _write_focus(conn, run.id, 1, rules, seed, param_id, "initial draw",
+                                  drawn.members)
+        run.report.update({"focus_set": set_id, "version": 1, "seed": seed, **rules,
+                           "members": len(drawn.members)})
+    return run.report
+
+
+def focus_grow(catalog: Engine, reason: str) -> dict[str, Any]:
+    """A new focus-set version: every member kept, newly popular originals of the latest
+    segment run added (spec FR-06). Nothing is written when there is nothing to add."""
+    if not reason.strip():
+        raise StageError("Give the reason for the new version (for example, the list added).")
+    with catalog.connect() as conn:
+        prev = latest_focus_set(conn)
+        if prev is None:
+            raise StageError("No focus set yet: run `verimu catalog focus draw` first.")
+        last = last_segment_run(conn)
+        param_id, _ = current_parameter_set(conn)
+        before = focus_members(conn, prev.id)
+        members = focus.grow(before, _focus_candidates(conn, last[0]))
+        snapshots = _run_snapshots(conn, last[0])
+    added = len(members) - len(before)
+    if not added:
+        return {"unchanged": True, "version": prev.version, "members": len(before)}
+    rules = {**prev.rules, "segment_run": last[0], "previous_version": prev.version,
+             "added": added}
+    with pipeline_run(catalog, "focus_grow") as run:
+        run.snapshot_ids.extend(snapshots)
+        with catalog.begin() as conn:
+            set_id = _write_focus(conn, run.id, prev.version + 1, rules, prev.seed, param_id,
+                                  reason.strip(), members)
+        run.report.update({"focus_set": set_id, "version": prev.version + 1,
+                           "reason": reason.strip(), "added": added, "members": len(members)})
+    return run.report
+
+
+def _frozen_records(conn, recordings: list[int]) -> dict[int, int]:
+    """Recording -> its record in the frozen source snapshot."""
+    frozen = {s.source: s.id for s in frozen_snapshots(conn)}
+    snap = frozen.get(pg_source.SOURCE_NAME)
+    if snap is None:
+        raise StageError("No frozen snapshot: the baseline is drawn after the freeze (FR-60).")
+    out: dict[int, int] = {}
+    for i in range(0, len(recordings), 5000):
+        out.update(conn.execute(
+            select(entity_origin.c.entity_id, source_record.c.id)
+            .join(source_record, source_record.c.source_record_key == entity_origin.c.natural_key)
+            .where(entity_origin.c.entity_type == "recording",
+                   entity_origin.c.entity_id.in_(recordings[i:i + 5000]),
+                   source_record.c.snapshot_id == snap)).all())
+    return out
+
+
+def baseline_draw(catalog: Engine, seed: int) -> dict[str, Any]:
+    """Draw the initial baseline sample (P-10) from the latest focus set, with one band-3
+    review item per record (design §14, baseline workflow; spec FR-60, FR-61)."""
+    with catalog.connect() as conn:
+        if conn.execute(select(baseline_sample.c.id)
+                        .where(baseline_sample.c.kind == "initial")).first():
+            raise StageError("The initial baseline sample exists; it is never redrawn.")
+        fs = latest_focus_set(conn)
+        if fs is None:
+            raise StageError("No focus set yet: run `verimu catalog focus draw` first.")
+        last = last_segment_run(conn)
+        param_id, values = current_parameter_set(conn)
+        p10 = values["P-10"]
+        members = set(focus_members(conn, fs.id))
+        candidates = [focus.Candidate(r.recording_id, r.segment, r.decade)
+                      for r in _segment_rows(conn, last[0], members)]
+        snapshots = _run_snapshots(conn, last[0])
+    try:
+        chosen = focus.draw_baseline(candidates, {"popular": p10["popular"],
+                                                  "long_tail": p10["long_tail"]}, seed)
+    except focus.DrawError as e:
+        raise StageError(str(e)) from None
+    with pipeline_run(catalog, "baseline_draw") as run:
+        run.snapshot_ids.extend(snapshots)
+        with catalog.begin() as conn:
+            records = _frozen_records(conn, [c.recording for c in chosen])
+            missing = [c.recording for c in chosen if c.recording not in records]
+            if missing:
+                raise StageError(f"{len(missing)} drawn recordings have no frozen source "
+                                 f"record, e.g. {missing[:5]}.")
+            sample_id = conn.execute(insert(baseline_sample).values(
+                kind="initial", seed=seed, parameter_set_id=param_id, run_id=run.id)
+                .returning(baseline_sample.c.id)).scalar_one()
+            for c in chosen:
+                item_id = conn.execute(insert(review_item).values(
+                    kind="baseline", band=3, is_core=True, records_affected=1,
+                    segment=c.segment, created_by_run=run.id,
+                    target={"entity_type": "recording", "entity_id": c.recording,
+                            "sample_id": sample_id, "segment": c.segment,
+                            "decade": c.decade}).returning(review_item.c.id)).scalar_one()
+                conn.execute(insert(baseline_member).values(
+                    sample_id=sample_id, recording_id=c.recording,
+                    source_record_id=records[c.recording], segment=c.segment,
+                    decade=focus.decade_number(c.decade), review_item_id=item_id))
+        per: dict[str, dict[str, int]] = {}
+        for c in chosen:
+            per.setdefault(c.segment, {}).setdefault(c.decade, 0)
+            per[c.segment][c.decade] += 1
+        run.report.update({"method": BASELINE_METHOD, "sample": sample_id, "seed": seed,
+                           "focus_set": fs.id, "focus_version": fs.version,
+                           "segment_run": last[0], "records": len(chosen),
+                           "per_segment_decade": {k: dict(sorted(v.items()))
+                                                  for k, v in sorted(per.items())}})
     return run.report

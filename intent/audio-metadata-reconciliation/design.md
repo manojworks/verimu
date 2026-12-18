@@ -520,7 +520,7 @@ One screen per item, with no other tools needed (NFR-05):
 - **All six core fields are shown (product owner, 2026-12-17).** The anchor fields are highlighted at the top; the snapshot's release year, singers, music director and lyricist are shown below them. The curator confirms or corrects each field from their own research.
   - Showing the source values risks labels leaning toward them, which would make the baseline error rate read low. The report discloses that labels were made with the source values in view. If agreement with the source looks too high, the product owner revisits hiding the four fields.
 - Each field gets its own evidence (citation or curator assertion) and is stored as a `baseline_label`. One *same citation for all fields* box fills every field's evidence; any field can override it. *Unknown* needs no evidence. The item's logged time is split evenly across its decisions (AC-12).
-- **Labels are text and never create entities (product owner, 2026-12-18).** Name pickers suggest existing people and albums, but a label never creates a person or album and never changes a catalog value (spec FR-60). New people, albums and other entities come only through the entity-creation workflow (E-2, §22).
+- **Labels are text and never create entities (product owner, 2026-12-18).** Each field is typed text, prefilled from the source; names go one per line. A label never creates a person or album and never changes a catalog value (spec FR-60). Suggesting existing people and albums while typing is not built yet (slice 6b); it can be added without changing the labels. New people, albums and other entities come only through the entity-creation workflow (E-2, §22).
 
 **Actions** (FR-43): accept, enter, reject, mark unknown, confirm merge, split merge. The evidence form requires one of:
 - **citation**: free text plus an optional URL;
@@ -577,7 +577,7 @@ The new entity's identity row and its name field values are written with the sam
   - search in either script;
   - the song, person and album pages, field history and source-record view;
   - Flag or correct, and the curator account commands.
-- **Moved to slice 6:** the baseline item layout (identity anchor, hidden fields, `baseline_label`), because it needs the baseline draw.
+- **Moved to slice 6:** the baseline item layout (identity anchor, all fields shown, `baseline_label`), because it needs the baseline draw. Delivered in slice 6b.
 - **Later milestones:**
   - merge actions (confirm, split), in M3 with merges;
   - group member links and person aliases, in M3;
@@ -667,6 +667,9 @@ Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
 
 **Baseline workflow (FR-60, FR-61)**
 1. `verimu catalog baseline draw` runs only when the frozen snapshot exists and the popularity signal is set (D-1). It draws a stratified random sample of P-10 records **from the focus set** (§14.2) with a stored seed: half popular and half long-tail, spread across decades in proportion to their size within each segment. The same seed gives the same sample.
+   - Run as `verimu catalog baseline draw --seed N`, once: the initial sample is never redrawn.
+   - Segments and decades come from the latest segment run. Each member stores its frozen source record and its draw-time segment.
+   - Each member gets one `baseline` review item in band 3. The home page shows progress, such as "37 of 400 done".
 2. The curator verifies each sampled record field by field, as one band-3 item per record (§11.2), with the source values in view. The truth labels are stored in `baseline_label`, separate from catalog values. They are never used for scoring weights or calibration (spec FR-60).
 3. The **before** error rate compares the frozen snapshot's values with the labels.
 4. The **after** error rate compares the cleaned catalog with the labels. A fresh sample of the same design is drawn later and verified the same way.
@@ -788,7 +791,11 @@ Rules for the set of lists:
 **Effort.** Collecting the lists is a one-off task of a few hours, which needs no curator time. Ambiguous matches cost curator time in band 5, so lists without film names should be avoided.
 
 ### 14.2 Focus set (spec FR-05, FR-06)
-The focus set is drawn by `verimu catalog focus draw`, after the popularity segments exist (§14.1) and before the baseline draw.
+The focus set is drawn by `verimu catalog focus draw --seed N --approval "..."`, after the popularity segments exist (§14.1) and before the baseline draw.
+- `--approval` records the product owner's approval of the list trial cut, which releases the segments. It is stored in the version's rules.
+- The draw uses the latest segment run, named in the rules, so the set can be rebuilt from it (AC-13). Version 1 is never redrawn.
+- `verimu catalog focus grow --reason "..."` makes the next version (step 5). It does nothing when no new popular original exists.
+- **In M1 (slice 6b)**, a candidate is the original of its song (§14.1, "same song"), unless it is a remix recording. The original is the earliest recording that is neither a remix nor on a compilation album; a song found only on a compilation keeps that recording as its candidate.
 
 1. **Candidates: originals only.**
    - Remix recordings are excluded: those the source tags with a remix category.

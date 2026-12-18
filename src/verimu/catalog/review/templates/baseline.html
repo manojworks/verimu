@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Baseline · {{ song.title }}{% endblock %}
+{% macro field_row(s) %}
+  {% set f = s.field %}
+  {% set chosen = form.get('action_' + f.name, '') %}
+  <tr class="label-row{{ ' anchor' if f.anchor }}">
+    <th scope="row">{{ f.label }}</th>
+    <td class="source">{{ s.text or '—' }}{% if not s.text %} <span class="meta">(none in the source)</span>{% endif %}</td>
+    <td class="choice">
+      {% for a, label in [('confirm', 'Confirm'), ('correct', 'Correct'), ('unknown', 'Unknown')] %}
+      <label><input type="radio" name="action_{{ f.name }}" value="{{ a }}"
+        {{ 'checked' if chosen == a }} {{ 'disabled' if a == 'confirm' and not s.text }}> {{ label }}</label>
+      {% endfor %}
+    </td>
+    <td class="entry">
+      {% if f.kind == 'names' %}
+      <textarea name="value_{{ f.name }}" rows="2" placeholder="One name per line"
+        aria-label="{{ f.label }}: your value">{{ form.get('value_' + f.name, s.names | join('\n')) }}</textarea>
+      {% else %}
+      <input name="value_{{ f.name }}" aria-label="{{ f.label }}: your value"
+        value="{{ form.get('value_' + f.name, s.text) }}"
+        {{ 'inputmode=numeric' if f.kind == 'year' }}>
+      {% endif %}
+      <input name="citation_{{ f.name }}" class="own-citation" aria-label="{{ f.label }}: own citation"
+        placeholder="Own citation (optional)" value="{{ form.get('citation_' + f.name, '') }}">
+    </td>
+  </tr>
+{% endmacro %}
+{% block body %}
+<section class="item-head">
+  {% if stream_left is defined %}<p class="stream">Working on
+    <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ stream_left }} left ·
+    {{ done }} of {{ total }} done · <a href="/">switch</a></p>{% endif %}
+  <p class="meta">Item {{ item.id }} · band {{ item.band }} · baseline record ·
+    {{ item.target.segment | replace('_', '-') }} · {{ item.target.decade }}</p>
+  <div class="anchor-box">
+    <h1><a href="/songs/{{ rid }}" target="_blank" rel="noopener">{{ song.title or '(no Roman title)' }}</a>
+      <span class="deva">{{ song.title_devanagari }}</span></h1>
+    <p><b>{{ song.album }}</b>{% if song.year %} · {{ song.year }}{% endif %}</p>
+    {% if first_line %}<p class="first-line">“{{ first_line }}”</p>{% endif %}
+  </div>
+  <h2>Check each field against your own research: confirm it, correct it, or mark it unknown.</h2>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if item.state != 'open' %}
+  <p class="hint">This item is {{ item.state }}.</p>
+{% else %}
+<form method="post" action="/items/{{ item.id }}/decide" id="baseline-form">
+  <input type="hidden" name="timer_id" value="{{ timer or '' }}" id="timer-id">
+  <input type="hidden" name="query" value="{{ query_string }}">
+  <table class="labels">
+    <tr><th>Field</th><th>In the source</th><th>Your answer</th><th>Your value, if corrected</th></tr>
+    {% for s in shown if s.field.anchor %}{{ field_row(s) }}{% endfor %}
+    <tr class="divider"><td colspan="4">Source values to check</td></tr>
+    {% for s in shown if not s.field.anchor %}{{ field_row(s) }}{% endfor %}
+  </table>
+  <fieldset class="evidence"><legend>Evidence for every confirmed or corrected field</legend>
+    <label><input type="radio" name="evidence_kind" value="citation"
+      {{ 'checked' if form.get('evidence_kind', 'citation') == 'citation' }}> Citation</label>
+    <label><input type="radio" name="evidence_kind" value="assertion"
+      {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion</label>
+    <label>Same citation for all fields <input name="citation" value="{{ form.get('citation', '') }}"
+      placeholder="e.g. film credits, HFGK vol. 4, an LP sleeve"></label>
+    <label>Link (optional) <input name="citation_url" value="{{ form.get('citation_url', '') }}"></label>
+    <label>Justification (for an assertion)
+      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <p class="hint">A field's own citation replaces the shared one for that field.
+      <i>Unknown</i> needs no evidence. Labels are text: they never add people or films to
+      the catalog and never change its values.</p>
+  </fieldset>
+  <p><button class="primary">Save all six</button>
+     <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
+</form>
+{% endif %}
+{% endblock %}

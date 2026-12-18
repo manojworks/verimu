@@ -54,3 +54,14 @@ tr.current td { background: #f3f7ff; }
 .notice { background: #eef3fd; border: 1px solid #c9d6f5; padding: .7rem .9rem; border-radius: 8px; margin: .8rem 0; }
 .stream { background: #f3f6ee; border-left: 4px solid #7a9a4a; padding: .3rem .7rem; margin: 0 0 .6rem; }
 .kinds { max-width: 32rem; }
+.anchor-box { background: #fff8e1; border-left: 4px solid #e0a800; padding: .4rem .9rem; margin: .4rem 0 .8rem; }
+.anchor-box h1 { margin: .2rem 0; }
+.first-line { font-style: italic; }
+table.labels { border-collapse: collapse; width: 100%; margin-bottom: 1rem; }
+table.labels th, table.labels td { padding: .35rem .5rem; border-bottom: 1px solid #e4e4e4; vertical-align: top; text-align: left; }
+table.labels tr.anchor { background: #fffbea; }
+table.labels tr.divider td { background: #f4f4f4; font-weight: bold; font-size: .9em; }
+table.labels td.choice label { display: block; white-space: nowrap; }
+table.labels td.entry input, table.labels td.entry textarea { width: 100%; box-sizing: border-box; }
+table.labels .own-citation { margin-top: .25rem; font-size: .9em; }
+.progress { margin: .4rem 0; }

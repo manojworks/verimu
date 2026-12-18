@@ -110,6 +110,26 @@ def _names(conn: Connection, entity_type: str, ids: Iterable[int]) -> dict[int, 
     return out
 
 
+def remix_by_category(conn: Connection) -> set[int]:
+    """Recordings the source tags with a remix category (design §14.2 step 1)."""
+    return {r.entity_id for r in _current(conn, "categories")
+            if isinstance(r.value, list) and any("remix" in str(t).lower() for t in r.value)}
+
+
+def remix_recordings(conn: Connection) -> set[int]:
+    """Remix recordings: a remix category, or "remix" in the title key (as in `load`)."""
+    newer = field_value.alias("newer")
+    titled = conn.execute(
+        select(field_value.c.entity_id)
+        .join(comparison_key, (comparison_key.c.field_value_id == field_value.c.id)
+              & (comparison_key.c.key_version == KEY_VERSION))
+        .where(field_value.c.entity_type == "recording", field_value.c.field == "title_roman",
+               comparison_key.c.key.contains("remix"),
+               ~select(newer.c.id).where(newer.c.supersedes_id == field_value.c.id).exists())
+    ).scalars()
+    return remix_by_category(conn) | set(titled)
+
+
 def searches(conn: Connection) -> dict[int, dict]:
     """Recording id -> its latest upload search (payload with query and results)."""
     out: dict[int, dict] = {}
@@ -150,8 +170,7 @@ def load(conn: Connection, video_column: str = "video_url", require_views: bool 
     albums = {r.entity_id: r.value.get("album_id") for r in _current(conn, "album")
               if isinstance(r.value, dict)}
     composers = {r.entity_id: _persons(r.value) for r in _current(conn, "music_director")}
-    remix = {r.entity_id for r in _current(conn, "categories")
-             if isinstance(r.value, list) and any("remix" in str(t).lower() for t in r.value)}
+    remix = remix_by_category(conn)
     rec_ids = set(conn.execute(select(entity_origin.c.entity_id)
                                .where(entity_origin.c.entity_type == "recording")).scalars())
 

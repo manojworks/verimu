@@ -19,6 +19,8 @@ are frozen (FR-60).</p>
       <td><a class="button" href="/next?kind={{ k }}">Start</a></td></tr>{% endfor %}
   </table>
   <p class="hint">Next and Skip stay with the kind of item you are working on.</p>
+  {% if baseline_total %}<p class="progress">Baseline records:
+    <b>{{ baseline_done }} of {{ baseline_total }} done</b>.</p>{% endif %}
   {% endif %}
   {% if request.query_params.get('empty') and filters.kind %}
   <div class="notice"><b>No more {{ kind_labels.get(filters.kind, filters.kind) | lower }}

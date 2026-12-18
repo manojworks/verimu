@@ -1,5 +1,5 @@
 # Implementation plan: Milestone M1 (Foundations)
-Author: Manoj Saxena. Status: in progress: slices 1–5, the popularity trial and slice 6a delivered; slice 6b next. Date: 2026-12-09.
+Author: Manoj Saxena. Status: in progress: slices 1–6 and the popularity trial delivered; deployment (WP10, slice 7) next. Date: 2026-12-09.
 Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
@@ -20,7 +20,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
 | WP8 Popularity: lists, matching, segments (6a) | 6a | done | 83e2200 | Migration 0008 (four list sources, parameter set 2, `popularity`, watch-list view); `ingest lists`, `lists match`, `segment`, list part of `segment --trial`. Tested on a fixture catalog. Real run waits for the four lists. |
-| WP8 Focus set, baseline draw, baseline screen (6b) | 6b | not started | | Slice 6 proposal reviewed 2026-12-18 ([doc](https://claude.ai/artifact/6bmJ4vdwfCwuV5oBmW9zsZ)). Real draws after slice 7. |
+| WP8 Focus set, baseline draw, baseline screen (6b) | 6b | done | | Migration 0009 (`focus_set`, `focus_member`); `focus draw`, `focus grow`, `baseline draw`; baseline screen (all fields, shared citation, split time). End-to-end fixture run reproducible. Real draws after slice 7. Name suggestions while typing not built. |
 | WP10 Deployment and operations | 7 | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
