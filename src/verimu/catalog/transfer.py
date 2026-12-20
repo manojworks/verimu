@@ -70,18 +70,25 @@ def _ids_of(conn: Connection) -> dict[str, int]:
     return {k: i for i, k in _keys_of(conn).items()}
 
 
-def latest_sample(conn: Connection) -> list[dict[str, Any]] | None:
-    """The upload-search sample, drawn here or imported from the trial, or None."""
-    row = conn.execute(
-        select(run_table.c.stage, run_table.c.report)
+def latest_sample_run(conn: Connection) -> tuple[int, list[dict[str, Any]]] | None:
+    """The run holding the upload-search sample, drawn or extended here or imported from the
+    trial, and its songs; or None."""
+    rows = conn.execute(
+        select(run_table.c.id, run_table.c.stage, run_table.c.report)
         .where(run_table.c.stage.in_(SAMPLE_STAGES), run_table.c.status == "succeeded")
         .order_by(run_table.c.id.desc())).all()
-    for stage, report in row:
+    for run_id, stage, report in rows:
         if stage == "view_search_sample":
-            return report["songs"]
+            return run_id, report["songs"]
         if report.get("search_sample"):
-            return report["search_sample"]["songs"]
+            return run_id, report["search_sample"]["songs"]
     return None
+
+
+def latest_sample(conn: Connection) -> list[dict[str, Any]] | None:
+    """The upload-search sample's songs, or None."""
+    found = latest_sample_run(conn)
+    return None if found is None else found[1]
 
 
 # --- Export ---------------------------------------------------------------------------------
@@ -157,7 +164,7 @@ def _sample(conn: Connection, keys: dict[int, str]) -> dict[str, Any] | None:
         return None
     r = row.report
     return {"trial_run": row.id, "seed": r.get("seed"), "size": r.get("size"),
-            "rule": r.get("rule"), "decades": r.get("decades"),
+            "rule": r.get("rule"), "decades": r.get("decades"), "extends": r.get("extends"),
             "songs": [{"recording": keys[e["recording"]], "decade": e["decade"]}
                       for e in r["songs"]]}
 

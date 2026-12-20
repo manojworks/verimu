@@ -268,12 +268,25 @@ def ingest_views(
 def views_sample(
     size: Annotated[int, typer.Option(help="Number of songs.")] = 500,
     seed: Annotated[int, typer.Option(help="Random seed, recorded with the sample.")] = 20261215,
+    extend: Annotated[bool, typer.Option(
+        help="Extend the sample to --per-decade songs in each decade, 1950s to 2010s "
+             "(D-1 §6a). Give a new --seed.")] = False,
+    per_decade: Annotated[int, typer.Option(help="With --extend: songs per decade.")]
+    = 300,
 ) -> None:
-    """Draw the pre-1990 songs whose other uploads are searched. Drawn once."""
+    """Draw the pre-1990 songs whose other uploads are searched (drawn once), or extend it."""
     try:
-        sample = stages.views_sample(_app_engine(), size, seed)
+        if extend:
+            sample = stages.views_sample_extend(_app_engine(), seed, per_decade)
+            if not sample:
+                typer.echo(f"Every decade already has {per_decade} songs; nothing added.")
+                return
+        else:
+            sample = stages.views_sample(_app_engine(), size, seed)
     except stages.StageError as e:
         _fail(str(e))
+    if extend:
+        typer.echo("Added to the sample:")
     by: dict[str, int] = {}
     for e in sample:
         by[e["decade"]] = by.get(e["decade"], 0) + 1

@@ -32,9 +32,7 @@ from verimu.catalog.model.tables import (
     popularity,
     popularity_match,
     review_item,
-    source,
     source_record,
-    source_snapshot,
 )
 from verimu.catalog.model.tables import pipeline_run as run_table
 from verimu.catalog.popularity import focus, lists, lists_trial, trial
@@ -213,6 +211,35 @@ def views_sample(catalog: Engine, size: int, seed: int, video_column: str = "vid
                            "rule": "pre-1990 songs under 1,000,000 linked views, "
                                    "proportional to each decade", "songs": sample})
     return sample
+
+
+def views_sample_extend(catalog: Engine, seed: int,
+                        per_decade: int = trial.EXTEND_PER_DECADE,
+                        decades: tuple[str, ...] = trial.EXTEND_DECADES,
+                        video_column: str = "video_url") -> list[dict[str, Any]]:
+    """Extend the upload-search sample to `per_decade` songs in each of `decades` (D-1 §6a
+    add-on, product owner 2026-12-20). The existing songs stay; the added ones are drawn with
+    `seed`. Returns the added songs; when every decade is full, nothing is written."""
+    with catalog.connect() as conn:
+        found = transfer.latest_sample_run(conn)
+    if found is None:
+        raise StageError("No upload-search sample yet: draw it with `views sample` first.")
+    prev_run, existing = found
+    data = _load(catalog, video_column)
+    added = trial.extend_sample(trial.compute(data), existing, per_decade, seed, decades)
+    if not added:
+        return []
+    with pipeline_run(catalog, SAMPLE_STAGE) as run:
+        run.snapshot_ids.append(data.views_snapshot)
+        songs = existing + added
+        run.report.update({
+            "seed": seed, "size": len(songs),
+            "decades": sorted({e["decade"] for e in songs}),
+            "rule": f"extended to {per_decade} songs per decade, {decades[0]} to "
+                    f"{decades[-1]}, from songs under 1,000,000 linked views (D-1 §6a)",
+            "extends": {"run": prev_run, "size": len(existing)},
+            "per_decade": per_decade, "added": len(added), "songs": songs})
+    return added
 
 
 def _round_robin(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -404,19 +431,15 @@ def lists_match(catalog: Engine) -> dict[str, Any]:
 
 def _segment_inputs(conn, param_id: int, snaps, newest_match: int, views_snapshot: int | None
                     ) -> dict[str, Any]:
-    searches = conn.execute(
-        select(source_snapshot.c.id)
-        .join(source, source.c.id == source_snapshot.c.source_id)
-        .where(source.c.name == youtube_views.SEARCH_SOURCE,
-               source_snapshot.c.closed_at.is_not(None))
-        .order_by(source_snapshot.c.id)).scalars().all()
+    # Searches are not an input: searched uploads count for no song (D-1 §6a, option 1).
     return {"parameter_set": param_id, "frozen": [s.id for s in frozen_snapshots(conn)],
-            "views": views_snapshot, "searches": list(searches),
+            "views": views_snapshot,
             "lists": sorted(s.id for s in snaps), "newest_match": newest_match,
             "method": SEGMENT_METHOD}
 
 
-SEGMENT_METHOD = "segment-1"
+# segment-2: searched uploads count for no song (D-1 §6a, option 1, 2026-12-20).
+SEGMENT_METHOD = "segment-2"
 
 
 def last_segment_run(conn) -> tuple[int, dict[str, Any]] | None:
@@ -450,7 +473,7 @@ def segment(catalog: Engine, video_column: str = "video_url") -> dict[str, Any]:
     segs = lists.segments(list(c.members), c.views,
                           lists.song_lists(c.grouping.song_of, matched), rule)
     with pipeline_run(catalog, "segment") as run:
-        run.snapshot_ids.extend(sorted({*inputs["frozen"], *inputs["lists"], *inputs["searches"],
+        run.snapshot_ids.extend(sorted({*inputs["frozen"], *inputs["lists"],
                                         *([data.views_snapshot] if data.views_snapshot else [])}))
         rows = []
         for rid in sorted(c.recs):

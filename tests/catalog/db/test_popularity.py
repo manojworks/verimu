@@ -8,7 +8,7 @@ from sqlalchemy import select
 from verimu.catalog import stages
 from verimu.catalog.adapters import pg_source, youtube_views
 from verimu.catalog.history.snapshots import latest_closed
-from verimu.catalog.model.tables import review_item, source
+from verimu.catalog.model.tables import popularity, review_item, source
 from verimu.catalog.seed.mapping import load_mapping
 
 from .conftest import create_source_db
@@ -159,6 +159,13 @@ def test_sample_search_and_checks(seeded, tmp_path):
     assert (row["linked views"], row["uploads found"], row["total views"],
             row["now popular"]) == ("900000", "2", "5200000", "True")
     assert r["search_sample"]["per_decade"][-1]["now popular"] >= 1
+
+    # D-1 §6a, option 1 (2026-12-20): searched uploads count for no song's segment.
+    stages.segment(seeded)
+    with seeded.connect() as conn:
+        views, seg = conn.execute(select(popularity.c.views, popularity.c.segment).where(
+            popularity.c.recording_id == ek["recording"])).one()
+    assert (views, seg) == (900_000, "long_tail")
 
     eligible = [e for e in sample if e["decade"] in ("1950s", "1960s", "1970s", "1980s")]
     assert stages.views_checks(seeded, 3) == 3

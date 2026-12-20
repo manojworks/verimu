@@ -1,5 +1,5 @@
 # Proposal: popularity signal (D-1) and P-08
-Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) signed off 2026-12-17; step 3 (searched uploads and the focus-set size) signed off 2026-12-20: option 1 with the larger search sample. Version 8, 2026-12-20: option 1 add-on, a larger search sample of 300 songs per decade (§6a). Version 7, 2026-12-20: search sample results and three options for step 3 (§6a). Version 6, 2026-12-17: four radio lists for day 1, a two-list floor, a single-list watch list, and lists added later as access is gained. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
+Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) signed off 2026-12-17; step 3 (searched uploads and the focus-set size) signed off 2026-12-20: option 1 with the larger search sample. Version 9, 2026-12-20: option 1 built (segments count linked uploads only; `views sample --extend`), linked-only figure corrected to 8,702. Version 8, 2026-12-20: option 1 add-on, a larger search sample of 300 songs per decade (§6a). Version 7, 2026-12-20: search sample results and three options for step 3 (§6a). Version 6, 2026-12-17: four radio lists for day 1, a two-list floor, a single-list watch list, and lists added later as access is gained. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
 Related: [design.md](design.md) §14.1 and D-1; [spec.md](spec.md) P-08 and open question 2.
 
 ## 1. The decision asked for
@@ -160,8 +160,9 @@ The trial cut (Part 2) still runs once the four lists are collected, to show the
 The 500-song search sample (§3) finished on 2026-12-20. The views trial cut was rerun on the trial catalog the same day (`verimu catalog segment --trial`; views snapshot of 2026-12-14, searches of 2026-12-15 to 2026-12-20).
 
 **Linked videos only.**
-- 69,291 songs: **8,743 popular by views (12.6 %), 60,548 long-tail.** It was 8,702 on 2026-12-15; the near-identical title joins (§3) account for the difference.
-- The popular share per decade: 0 % in the 1930s, 0.1 % in the 1940s, 0.4 % in the 1950s, 4.5 % in the 1960s, 7.7 % in the 1970s, 10.3 % in the 1980s, 18 % in the 1990s, 16 % in the 2000s, 24 % in the 2010s and 43 % in the 2020s.
+- 69,291 songs: **8,702 popular by views (12.6 %), 60,589 long-tail**, as on 2026-12-15.
+  - The first rerun showed 8,743 because it counted the searched uploads of the 41 sampled songs that searching makes popular. Under option 1 they count for no song (corrected 2026-12-20).
+- The popular share per decade: 0 % in the 1930s, 0.1 % in the 1940s, 0.3 % in the 1950s, 4.3 % in the 1960s, 7.6 % in the 1970s, 10.1 % in the 1980s, 18 % in the 1990s, 16 % in the 2000s, 24 % in the 2010s and 43 % in the 2020s.
 - Grouping used the lyrics columns of the source database. The trial's lyrics-file snapshots are empty, but the seeded lyrics values are not (57,183 Roman, 47,325 Devanagari).
 
 **Searched uploads, per decade.** "Now popular" means the song reaches 1,000,000 views once its other uploads are counted. The range is a 95 % Wilson interval. The estimate scales the rate to the decade's songs that the linked videos do not make popular.
@@ -180,13 +181,13 @@ The 500-song search sample (§3) finished on 2026-12-20. The views trial cut was
 - The decades 1950s–1980s gain the most: the linked videos under-count them, as §6 expected.
 - Curator upload checks so far: 10 done (8 count about right, 1 corrected, 1 cannot tell) of 100.
 
-**The problem.** If every pre-1990 song were searched, about 8,743 + 2,750 = 11,500 songs would be popular by views. That is before any list is added (the four day-1 lists are not yet collected). It is above P-11 = 10,000, so `verimu catalog focus draw` refuses (FR-05; design §14.2). Searching every song is also costly: 33,079 songs are left to search, about 350 days at 95 a day on the free quota.
+**The problem.** If every pre-1990 song were searched, about 8,702 + 2,750 = 11,450 songs would be popular by views. That is before any list is added (the four day-1 lists are not yet collected). It is above P-11 = 10,000, so `verimu catalog focus draw` refuses (FR-05; design §14.2). Searching every song is also costly: 33,079 songs are left to search, about 350 days at 95 a day on the free quota.
 
 **Options for the product owner** (option 1 decided, see below).
 
 | Option | Rule | Cost | Effect |
 |---|---|---|---|
-| 1 | **Linked uploads only for M1.** Searched uploads count for no song, so the 500 sampled songs are treated like the rest. The sample result is disclosed as a known bias (§7), with the rate per decade. | None. The cutover and the draws (plan-m1 WP8) can go ahead. | Popular stays about 8,700 plus the lists, under P-11, so the long-tail draw still fills the focus set. About 2,750 classic songs (1950s–1980s) stay long-tail unless a list names them; the day-1 lists cover those decades. Songs a later search makes popular are added with `focus grow`, while P-11 allows. |
+| 1 | **Linked uploads only for M1.** Searched uploads count for no song, so the 500 sampled songs are treated like the rest. The sample result is disclosed as a known bias (§7), with the rate per decade. | None. The cutover and the draws (plan-m1 WP8) can go ahead. | Popular stays 8,702 plus the lists, under P-11, so the long-tail draw still fills the focus set. About 2,750 classic songs (1950s–1980s) stay long-tail unless a list names them; the day-1 lists cover those decades. Songs a later search makes popular are added with `focus grow`, while P-11 allows. |
 | 2 | **Search every pre-1990 song, then raise P-11** to hold every popular song (likely 12,000 or more with the lists). | A larger YouTube quota, which needs YouTube's compliance review (§3). The draws wait until the searches finish: weeks to months. | The most accurate popular segment. A larger focus set means more pipeline review items within the same 4 hours a week, so each recording is reviewed later. |
 | 3 | **Search every pre-1990 song, keep P-11 = 10,000,** and fill the focus set with the highest-ranked popular songs (design §14.1, step 5). | The same quota and delay as option 2. | The focus set stays the planned size, but holds almost no long-tail draw, so long-tail recordings get no pipeline review items in M1. Popular songs below the cut are left out of the focus set, so FR-05 ("every popular recording") is not met and needs a recorded exception. |
 
@@ -211,7 +212,7 @@ The 500-song search sample (§3) finished on 2026-12-20. The views trial cut was
 | 2010s | 0 | 300 | 300 |
 | **Total** | **500** | **1,695** | **2,195** |
 
-- **Draw:** the 500 sampled songs stay. The added songs are drawn from each decade's songs that the linked videos do not make popular, with a new stored seed (rule 10), by `verimu catalog views sample --extend`. That option is still to be built.
+- **Draw:** the 500 sampled songs stay. The added songs are drawn from each decade's songs that the linked videos do not make popular, with a new stored seed (rule 10): `verimu catalog views sample --extend --seed <n>` (default 300 per decade). Rerunning it adds nothing once every decade is full.
 - **Cost:** 1,695 searches, about 18 days at 95 a day on the free quota. The searches can continue on the server after the cutover, because the import carries the sample over. No curator time: the 100 upload checks are unchanged.
 - **Disclosure:** the rate and its range per decade, from the 1950s to the 2010s. Sampled songs that searching shows to be popular stay long-tail. That is about 150–200 songs, listed in the trial report and disclosed with the bias.
 - **Does not wait for it:** the cutover and the draws. The rates are needed for the quality report only.

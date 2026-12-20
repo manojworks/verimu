@@ -33,6 +33,9 @@ VIEWS_POPULAR = 1_000_000
 """Views at or above which a song is popular by views (product manager, 2026-12-14)."""
 PRE_1990 = ("1930s", "1940s", "1950s", "1960s", "1970s", "1980s")
 CHECK_DECADES = ("1950s", "1960s", "1970s", "1980s")
+# The larger search sample (D-1 §6a add-on, product owner 2026-12-20).
+EXTEND_DECADES = ("1950s", "1960s", "1970s", "1980s", "1990s", "2000s", "2010s")
+EXTEND_PER_DECADE = 300
 """Decades whose upload counts curators check (product owner, 2026-12-15)."""
 VIEW_BANDS = ((VIEWS_POPULAR, "1M or more"), (100_000, "100k to 1M"), (0, "under 100k"))
 
@@ -242,7 +245,11 @@ class Computed:
     found: dict[int, list[tuple[dict, bool, str]]]
     """Song id -> uploads found by search: (video, counted, reason)."""
     views: dict[int, int]
-    """Song id -> total views: linked and found uploads, each video counted once."""
+    """Song id -> the views that decide the segment: linked uploads only (D-1 §6a, option 1,
+    product owner 2026-12-20). Searched uploads count for no song."""
+    searched_views: dict[int, int]
+    """Song id -> linked and found uploads, each video counted once: what the search sample
+    measures and the curator upload checks show, never a segment."""
 
 
 def compute(data: Loaded) -> Computed:
@@ -275,8 +282,9 @@ def compute(data: Loaded) -> Computed:
             found[song].append((video, ok, why))
             if ok:
                 counted[song][video["video_id"]] = video["views"]
-    views = {song: sum(vs.values()) for song, vs in counted.items() if vs}
-    return Computed(recs, grouping, members, originals, use, linked_views, found, views)
+    searched_views = {song: sum(vs.values()) for song, vs in counted.items() if vs}
+    return Computed(recs, grouping, members, originals, use, linked_views, found,
+                    linked_views, searched_views)
 
 
 def uploads_of(c: Computed, data: Loaded, song: int) -> list[dict[str, Any]]:
@@ -320,6 +328,28 @@ def draw_sample(c: Computed, size: int, seed: int,
         for song in sorted(rng.sample(by_decade[d], min(quota[d], len(by_decade[d])))):
             sample.append({"song": song, "recording": c.originals[song], "decade": d})
     return sample
+
+
+def extend_sample(c: Computed, existing: list[dict[str, Any]], per_decade: int, seed: int,
+                  decades: tuple[str, ...] = EXTEND_DECADES) -> list[dict[str, Any]]:
+    """Songs added to the search sample so each of `decades` holds `per_decade` (D-1 §6a
+    add-on). Drawn with `seed` from the decade's songs that the linked videos do not make
+    popular and that are not sampled yet; the existing sample is kept as it is."""
+    have = Counter(e["decade"] for e in existing)
+    taken = {c.grouping.song_of[e["recording"]] for e in existing
+             if e["recording"] in c.grouping.song_of}
+    by_decade: dict[str, list[int]] = defaultdict(list)
+    for song in sorted(c.members):
+        d = song_decade(c, song)
+        if d in decades and song not in taken and c.views.get(song, 0) < VIEWS_POPULAR:
+            by_decade[d].append(song)
+    rng = random.Random(seed)
+    added = []
+    for d in sorted(decades):
+        need = max(0, per_decade - have[d])
+        for song in sorted(rng.sample(by_decade[d], min(need, len(by_decade[d])))):
+            added.append({"song": song, "recording": c.originals[song], "decade": d})
+    return added
 
 
 def run_trial(data: Loaded, out_dir: Path, sample: list[dict] | None = None) -> dict[str, Any]:
@@ -445,7 +475,7 @@ def _sample_report(c: Computed, data: Loaded, sample: list[dict], out_dir: Path
         if rid not in data.searched:
             continue
         d["searched"] += 1
-        before, after = c.linked_views.get(song, 0), c.views.get(song, 0)
+        before, after = c.linked_views.get(song, 0), c.searched_views.get(song, 0)
         found = [f for f in c.found.get(song, ()) if f[1]]
         d["with uploads found"] += bool(found)
         d["now popular"] += after >= VIEWS_POPULAR
