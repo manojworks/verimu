@@ -40,6 +40,10 @@ focus_app = typer.Typer(no_args_is_help=True, help="The focus set (design \u00a7
 app.add_typer(focus_app, name="focus")
 baseline_app = typer.Typer(no_args_is_help=True, help="The baseline sample (design \u00a714).")
 app.add_typer(baseline_app, name="baseline")
+export_app = typer.Typer(no_args_is_help=True, help="Write catalog data to files.")
+app.add_typer(export_app, name="export")
+import_app = typer.Typer(no_args_is_help=True, help="Load catalog data from files.")
+app.add_typer(import_app, name="import")
 
 EvidenceOpt = Annotated[str, typer.Option("--evidence", help="Why the change is made.")]
 ByOpt = Annotated[str, typer.Option("--by", help="Who makes the change.")]
@@ -438,6 +442,50 @@ def baseline_draw(
                f"version {r['focus_version']}.")
     for segment, per in r["per_segment_decade"].items():
         typer.echo(f"  {segment}: " + ", ".join(f"{k} {v}" for k, v in per.items()))
+
+
+@export_app.command("trial")
+def export_trial(
+    out: Annotated[Path, typer.Option(help="The file to write (gzipped JSON).")],
+) -> None:
+    """Write the trial's view counts, searches, search sample and finished upload checks,
+    keyed by source song key (plan-m1 WP10)."""
+    from verimu.catalog import transfer
+
+    try:
+        with _app_engine().connect() as conn:
+            s = transfer.export_trial(conn, out)
+    except transfer.TransferError as e:
+        _fail(str(e))
+    for snap in s["snapshots"]:
+        typer.echo(f"{snap['source']} snapshot {snap['trial_snapshot']}: {snap['records']} "
+                   f"records, taken {snap['taken_at'][:10]}.")
+    typer.echo(f"Search sample: {s['sample_songs']} songs. Upload checks: {s['checks']} "
+               f"({s['seconds']} seconds logged). Written to {out}.")
+
+
+@import_app.command("trial")
+def import_trial(
+    file: Annotated[Path, typer.Argument(help="A file written by `export trial`.")],
+    skip_unmatched: Annotated[bool, typer.Option(
+        help="Leave out songs this catalog lacks, and list them, instead of refusing.")]
+    = False,
+) -> None:
+    """Load a trial export after the freeze and seed (plan-m1 WP10)."""
+    from verimu.catalog import transfer
+
+    try:
+        r = transfer.import_trial(_app_engine(), file, skip_unmatched)
+    except transfer.TransferError as e:
+        _fail(str(e))
+    for snap in r["snapshots"]:
+        state = "unchanged" if snap["unchanged"] else f"snapshot {snap['snapshot']}"
+        typer.echo(f"{snap['source']}: {snap['records']} records ({state}); "
+                   f"{len(snap['left_out'])} left out.")
+    typer.echo(f"Upload checks imported: {r['checks_imported']} ({r['seconds_imported']} "
+               f"seconds); already imported: {r['checks_already_imported']}.")
+    if r["unmatched_checks"]:
+        typer.echo(f"Left out, song not in this catalog: trial items {r['unmatched_checks']}.")
 
 
 @lists_app.command("match")

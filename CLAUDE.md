@@ -15,8 +15,9 @@ Requirement IDs in code, tests and commits refer to these files.
 - `uv sync`: install.
 - `uv run ruff check`: lint (line length 100).
 - `uv run pytest`: all tests. Database tests (`tests/catalog/db`, marker `db`) start PostgreSQL 16 through testcontainers, so Docker must be running. Otherwise they are skipped, not failed.
-- `uv run verimu catalog --help`: the CLI. One command per pipeline stage (`db upgrade`, `survey`, `ingest`, `snapshot freeze`, `seed`, `views`, `lists`, `segment`, `focus`, `baseline`, `curator`, `serve`).
+- `uv run verimu catalog --help`: the CLI. One command per pipeline stage (`db upgrade`, `survey`, `ingest`, `snapshot freeze`, `seed`, `views`, `lists`, `segment`, `focus`, `baseline`, `export trial`, `import trial`, `curator`, `serve`).
 - CI (`.github/workflows/ci.yml`) runs ruff and pytest on every push.
+- Deployment: `deploy/RUNBOOK.md` (server setup, ingest, cutover from the trial, draws).
 
 ## Code layout
 - `src/verimu/catalog/` is the golden catalog package (design §3).

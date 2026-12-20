@@ -1,0 +1,11 @@
+# Nightly catalog backup (design §16; plan-m1 WP10). Runs as postgres (peer login).
+[Unit]
+Description=Verimu catalog backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+# VERIMU_BACKUP_DIR, VERIMU_BACKUP_OFFSITE and the other settings in backup.sh.
+EnvironmentFile=/etc/verimu/backup.env
+ExecStart=/opt/verimu/deploy/scripts/backup.sh

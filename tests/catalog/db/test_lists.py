@@ -23,8 +23,9 @@ from .conftest import create_source_db
 from .seed_data import MAPPING_PATH
 
 
-def build_fixture_catalog(admin_url, engine, folder, name: str):
-    """Ingest the fixture source and lyrics, freeze, seed and ingest the view counts."""
+def build_fixture_catalog(admin_url, engine, folder, name: str, views: bool = True):
+    """Ingest the fixture source and lyrics, freeze, seed and (by default) ingest the view
+    counts."""
     url = create_source_db(admin_url, name, F.source_sql())
     mapping = load_mapping(MAPPING_PATH)
     src = pg_source.make_source_engine(url)
@@ -36,7 +37,8 @@ def build_fixture_catalog(admin_url, engine, folder, name: str):
     stages.ingest_lyrics(engine, "devanagari", deva, None)
     stages.freeze(engine)
     stages.seed(engine, mapping)
-    stages.ingest_views(engine, F.fake_fetch)
+    if views:
+        stages.ingest_views(engine, F.fake_fetch)
     return engine
 
 

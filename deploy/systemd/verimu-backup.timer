@@ -1,0 +1,10 @@
+# Runs verimu-backup.service every night; a run missed while the server was off runs at boot.
+[Unit]
+Description=Nightly Verimu catalog backup
+
+[Timer]
+OnCalendar=*-*-* 02:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

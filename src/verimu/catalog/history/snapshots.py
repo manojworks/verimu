@@ -59,11 +59,15 @@ class SnapshotSummary:
 
 
 def open_snapshot(conn: Connection, source_name: str, adapter_version: str,
-                  run_id: int | None) -> int:
+                  run_id: int | None, taken_at: Any = None) -> int:
+    """Open a snapshot. `taken_at` is given only when importing one taken elsewhere."""
     src = get_source(conn, source_name)
+    values = {"source_id": src.id, "adapter_version": adapter_version, "run_id": run_id}
+    if taken_at is not None:
+        values["taken_at"] = taken_at
     return conn.execute(
         insert(source_snapshot)
-        .values(source_id=src.id, adapter_version=adapter_version, run_id=run_id)
+        .values(**values)
         .returning(source_snapshot.c.id)
     ).scalar_one()
 
@@ -108,9 +112,9 @@ def close_snapshot(conn: Connection, snapshot_id: int, record_count: int,
 
 
 def take_snapshot(conn: Connection, source_name: str, adapter_version: str, run_id: int | None,
-                  records: Iterable[tuple[str, Any]]) -> SnapshotSummary:
+                  records: Iterable[tuple[str, Any]], taken_at: Any = None) -> SnapshotSummary:
     """Open, fill and close one snapshot inside the caller's transaction."""
-    snapshot_id = open_snapshot(conn, source_name, adapter_version, run_id)
+    snapshot_id = open_snapshot(conn, source_name, adapter_version, run_id, taken_at)
     count, digest = write_records(conn, snapshot_id, records)
     close_snapshot(conn, snapshot_id, count, digest)
     return SnapshotSummary(snapshot_id, source_name, count, digest)

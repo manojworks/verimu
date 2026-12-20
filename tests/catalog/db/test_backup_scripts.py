@@ -1,0 +1,80 @@
+"""The nightly backup and the restore check (design §16; plan-m1 WP10 and "Done when" 5),
+run against the PostgreSQL test container with the local PostgreSQL client tools."""
+
+import datetime as dt
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from .conftest import create_catalog_db
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS = ROOT / "deploy" / "scripts"
+
+pytestmark = pytest.mark.skipif(not (shutil.which("pg_dump") and shutil.which("rsync")),
+                                reason="needs the PostgreSQL client tools and rsync")
+
+
+def run(script: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+    return subprocess.run([str(SCRIPTS / script)], env={**os.environ, **env},
+                          capture_output=True, text=True, timeout=120)
+
+
+@pytest.fixture
+def backup_env(admin_url, tmp_path):
+    name = "verimu_catalog_backup_" + tmp_path.name[-8:].lower().replace("-", "_")
+    create_catalog_db(admin_url, name)
+    return {"PGHOST": admin_url.host, "PGPORT": str(admin_url.port),
+            "PGUSER": admin_url.username, "PGPASSWORD": admin_url.password,
+            "VERIMU_BACKUP_DB": name, "VERIMU_BACKUP_DIR": str(tmp_path / "backups"),
+            "VERIMU_BACKUP_OFFSITE_DAY": "0"}
+
+
+def client_newer_than_server(admin_url) -> bool:
+    """pg_restore newer than the server emits settings the server rejects; the runbook
+    installs matching client tools on the catalog server."""
+    out = subprocess.run(["pg_restore", "--version"], capture_output=True, text=True).stdout
+    client = int(out.split()[-1].split(".")[0])
+    engine = create_engine(admin_url)
+    with engine.connect() as conn:
+        server = int(conn.execute(text("SHOW server_version_num")).scalar_one()) // 10000
+    engine.dispose()
+    return client > server
+
+
+def test_backup_then_restore_check(backup_env, admin_url):
+    if client_newer_than_server(admin_url):
+        pytest.skip("local pg_restore is newer than the test server")
+    r = run("backup.sh", backup_env)
+    assert r.returncode == 0, r.stderr
+    dumps = list(Path(backup_env["VERIMU_BACKUP_DIR"]).glob("verimu-catalog-*.dump"))
+    assert len(dumps) == 1 and oct(dumps[0].stat().st_mode)[-3:] == "600"
+    # Rows added after the dump: the restore has fewer, which is fine.
+    live = create_engine(admin_url.set(database=backup_env["VERIMU_BACKUP_DB"]))
+    with live.begin() as conn:
+        conn.execute(text("INSERT INTO catalog.curator (name, password_hash) VALUES ('x', 'h')"))
+    live.dispose()
+    r = run("restore-check.sh", backup_env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "restore check of" in r.stdout and "passed" in r.stdout
+    assert "parameter_set" in r.stdout
+
+
+def test_weekly_off_server_copy(backup_env, tmp_path):
+    today = {"VERIMU_BACKUP_OFFSITE_DAY": str(dt.date.today().isoweekday())}
+    r = run("backup.sh", {**backup_env, **today})
+    assert r.returncode == 2 and "VERIMU_BACKUP_OFFSITE is not set" in r.stderr
+    offsite = tmp_path / "offsite"
+    offsite.mkdir()
+    r = run("backup.sh", {**backup_env, **today, "VERIMU_BACKUP_OFFSITE": str(offsite)})
+    assert r.returncode == 0, r.stderr
+    assert len(list(offsite.glob("verimu-catalog-*.dump"))) == 1
+
+
+def test_restore_check_without_a_backup_fails(backup_env):
+    r = run("restore-check.sh", backup_env)
+    assert r.returncode == 1 and "no backup" in r.stderr

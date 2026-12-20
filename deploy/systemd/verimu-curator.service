@@ -1,0 +1,24 @@
+# The curator app (design §11.4; plan-m1 WP10). Install to /etc/systemd/system/.
+# Listens only on the server's LAN address, over plain HTTP (simple LAN login, §11.4).
+[Unit]
+Description=Verimu curator app
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=verimu
+Group=verimu
+WorkingDirectory=/opt/verimu
+# Catalog URLs, session secret, VERIMU_SERVE_HOST and VERIMU_SERVE_PORT. Mode 600, owner verimu.
+EnvironmentFile=/etc/verimu/verimu.env
+ExecStart=/opt/verimu/.venv/bin/verimu catalog serve --host ${VERIMU_SERVE_HOST} --port ${VERIMU_SERVE_PORT}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

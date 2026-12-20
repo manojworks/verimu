@@ -434,7 +434,12 @@ def _sample_report(c: Computed, data: Loaded, sample: list[dict], out_dir: Path
     per: dict[str, Counter] = defaultdict(Counter)
     rows = []
     for entry in sample:
-        song, rid = entry["song"], entry["recording"]
+        # The song is looked up from the recording: song ids change when songs group
+        # differently, for example on another catalog (slice 7 import).
+        rid = entry["recording"]
+        if rid not in c.recs:
+            continue
+        song = c.grouping.song_of[rid]
         d = per[entry["decade"]]
         d["sampled"] += 1
         if rid not in data.searched:
@@ -464,8 +469,9 @@ def _sample_report(c: Computed, data: Loaded, sample: list[dict], out_dir: Path
         w.writerow(["song", "title", "video", "views", "counted", "reason", "video title",
                     "channel"])
         for entry in sample:
-            for p, ok, why in c.found.get(entry["song"], ()):
-                w.writerow([entry["song"], data.titles.get(entry["recording"], ""),
+            song = c.grouping.song_of.get(entry["recording"])
+            for p, ok, why in c.found.get(song, ()):
+                w.writerow([song, data.titles.get(entry["recording"], ""),
                             p["video_id"], p.get("views"), ok, why, p.get("title"),
                             p.get("channel")])
     return {"per_decade": table}

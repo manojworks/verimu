@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 from sqlalchemy import Engine, insert, select
 
+from verimu.catalog import transfer
 from verimu.catalog.adapters import lyrics_files, pg_source, popularity_lists, youtube_views
 from verimu.catalog.adapters.pg_source import TableName
 from verimu.catalog.history.runs import pipeline_run
@@ -164,12 +165,9 @@ SAMPLE_STAGE = "view_search_sample"
 
 
 def latest_sample(conn) -> list[dict[str, Any]] | None:
-    """The songs of the upload-search sample (D-1 §6), or None if none was drawn."""
-    report = conn.execute(
-        select(run_table.c.report).where(run_table.c.stage == SAMPLE_STAGE,
-                                         run_table.c.status == "succeeded")
-        .order_by(run_table.c.id.desc()).limit(1)).scalar_one_or_none()
-    return None if report is None else report["songs"]
+    """The songs of the upload-search sample (D-1 §6), drawn here or imported from the
+    trial (slice 7), or None."""
+    return transfer.latest_sample(conn)
 
 
 def segment_trial(catalog: Engine, out_dir: Path, video_column: str = "video_url"
@@ -301,11 +299,12 @@ def views_checks(catalog: Engine, count: int, video_column: str = "video_url") -
         c = trial.compute(data)
         with catalog.begin() as conn:
             for e in chosen:
-                uploads = trial.uploads_of(c, data, e["song"])
+                song = c.grouping.song_of[e["recording"]]
+                uploads = trial.uploads_of(c, data, song)
                 conn.execute(insert(review_item).values(
                     kind="view_check", band=5, created_by_run=run.id, is_core=False,
                     target={"entity_type": "recording", "entity_id": e["recording"],
-                            "check": "views", "song": e["song"], "decade": e["decade"],
+                            "check": "views", "song": song, "decade": e["decade"],
                             "automated": {"views": sum(u["views"] for u in uploads),
                                           "uploads": uploads[:30]}}))
         run.report["created"] = len(chosen)

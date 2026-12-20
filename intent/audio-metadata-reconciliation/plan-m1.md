@@ -1,5 +1,5 @@
 # Implementation plan: Milestone M1 (Foundations)
-Author: Manoj Saxena. Status: in progress: slices 1–6 and the popularity trial delivered; deployment (WP10, slice 7) next. Date: 2026-12-09.
+Author: Manoj Saxena. Status: in progress: slices 1–6, 7a and the popularity trial delivered; slice 7b (on the server) next. Date: 2026-12-09.
 Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
@@ -21,7 +21,8 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
 | WP8 Popularity: lists, matching, segments (6a) | 6a | done | 83e2200 | Migration 0008 (four list sources, parameter set 2, `popularity`, watch-list view); `ingest lists`, `lists match`, `segment`, list part of `segment --trial`. Tested on a fixture catalog. Real run waits for the four lists. |
 | WP8 Focus set, baseline draw, baseline screen (6b) | 6b | done | 62ea38c | Migration 0009 (`focus_set`, `focus_member`); `focus draw`, `focus grow`, `baseline draw`; baseline screen (all fields, shared citation, split time). End-to-end fixture run reproducible. Real draws after slice 7. Name suggestions while typing not built. |
-| WP10 Deployment and operations | 7 | not started | | Includes moving the popularity data and the curator upload checks off the trial container. The trial is backed up daily until then. |
+| WP10 Deployment: export, import, service, backups, runbook (7a) | 7a | done | | Slice 7 proposal approved by the product owner 2026-12-19 ([doc](https://claude.ai/artifact/Rm33N96xztmHPw8YTUJRyD)). `export trial` / `import trial` (round trip tested; real trial export checked: 55,090 videos, 475 searched songs, 10 checks); systemd units; backup and restore-check scripts (tested on PostgreSQL 18; skipped here on 16 because the local client is 18); `deploy/RUNBOOK.md`. |
+| WP10 Deployment on the server (7b) | 7b | waiting | | Needs answers to the proposal's questions: the server and access, sources on the server, the off-server backup target, the LAN address. The trial is backed up daily until the cutover. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
 ## 1. Scope
@@ -174,6 +175,7 @@ This package depends on D-1, which is signed off in two steps ([d1-popularity-pr
   - The import runs after the freeze and the seed, because a decision needs the frozen baseline (G-9). It is one pipeline run. For each check it creates a closed `view_check` review item, whose target records the trial item id and "imported from the trial", then the decision and the `view_check` row, keeping the original times. Weekly hours therefore count in the weeks the work was done.
   - Curator accounts are created on the server under the same names first. The import refuses a check whose curator has no account, or whose song key has no recording.
   - A test checks the round trip: the counts of checks, decisions and seconds match, and so does the agreement metric.
+- **Delivered in slice 7a:** `verimu catalog export trial --out <file>` and `verimu catalog import trial <file> [--skip-unmatched]`. The file is gzipped JSON. The import refuses a check whose curator has no account; a song missing on the server refuses the import unless `--skip-unmatched`. The search sample is imported too, so the remaining searches and `views checks` work on the server. The steps are in `deploy/RUNBOOK.md`.
 - **Keep the trial until the copy is checked.** Until the import has run and its counts match the trial, the trial container is kept and backed up daily: a `pg_dump` to a folder outside the repository, kept for 30 days. After that it is deleted, together with its Docker volume.
 
 ### WP11. Audio benchmark on the Mac Mini (optional, early M4 work)

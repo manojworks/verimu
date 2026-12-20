@@ -1,0 +1,102 @@
+# Catalog server runbook (plan-m1 WP10, slice 7)
+
+How to set up the catalog server and run M1 on the real sources. Each step says how to check it.
+Stop at a failed check, and do not go on to the next step.
+
+Assumed: a Linux server on the LAN with systemd (design D-2). Replace `<lan-address>` with the
+server's LAN address.
+
+## 1. Server setup (once)
+
+1. **PostgreSQL 16, with client tools of the same version.** A newer `pg_restore` cannot
+   restore into a version 16 server.
+   - Check: `psql --version` and `pg_restore --version` both say 16.
+2. **Roles and database**, as the postgres superuser:
+   ```
+   sudo -u postgres psql -v owner_password=... -v app_password=... -f deploy/sql/roles.sql
+   sudo -u postgres createdb -O verimu_owner verimu_catalog
+   ```
+   Choose the two passwords now. They go only in `/etc/verimu/verimu.env` (rule 11).
+3. **Service user and code:**
+   ```
+   sudo useradd --system --home /opt/verimu --shell /usr/sbin/nologin verimu
+   sudo git clone <repository> /opt/verimu && cd /opt/verimu && sudo uv sync --frozen
+   sudo chown -R verimu:verimu /opt/verimu
+   ```
+4. **Environment file** `/etc/verimu/verimu.env`, mode 600, owner `verimu`. Start from
+   `.env.example`. It must set:
+   - `VERIMU_CATALOG_DB_URL` (verimu_app) and `VERIMU_CATALOG_OWNER_DB_URL` (verimu_owner);
+   - `VERIMU_SOURCE_DB_URL`: the source database's **read-only** account (rule 2);
+   - `VERIMU_LYRICS_ROMAN_DIR` and `VERIMU_LYRICS_DEVANAGARI_DIR`, mounted read-only;
+   - `VERIMU_SESSION_SECRET`: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`;
+   - `VERIMU_SERVE_HOST=<lan-address>` and `VERIMU_SERVE_PORT=8765`;
+   - `VERIMU_YOUTUBE_API_KEY`, if view counts are refreshed or searched from the server.
+5. **Migrations.** Run catalog commands through `deploy/scripts/vc`, which runs them as
+   `verimu` with the environment file loaded inside the shell, so no secret appears on a
+   command line:
+   ```
+   alias vc=/opt/verimu/deploy/scripts/vc
+   vc db upgrade
+   ```
+   - Check: `vc params show` prints parameter set 2 (P-08 views and lists, P-11 = 10000).
+6. **Curator accounts**, the same names as on the trial (the import needs them):
+   `vc curator add <name>` for each; `vc curator list` to check.
+7. **Curator app service:**
+   ```
+   sudo cp deploy/systemd/verimu-curator.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now verimu-curator
+   ```
+   - Check: `curl -s -o /dev/null -w '%{http_code}' http://<lan-address>:8765/login` prints 200.
+8. **Backups:** `/etc/verimu/backup.env` (mode 600) sets `VERIMU_BACKUP_DIR` (for example
+   `/var/backups/verimu`, owned by postgres) and `VERIMU_BACKUP_OFFSITE` (the weekly rsync
+   target). Then:
+   ```
+   sudo cp deploy/systemd/verimu-backup.{service,timer} /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now verimu-backup.timer
+   sudo systemctl start verimu-backup
+   sudo -u postgres bash -c 'set -a; . /etc/verimu/backup.env; set +a; /opt/verimu/deploy/scripts/restore-check.sh'
+   ```
+   - Check: the restore check ends with `passed` (M1 "Done when" point 5). Repeat it monthly.
+
+## 2. First ingest, freeze and seed
+
+| Step | Command | Check |
+|---|---|---|
+| Survey the source | `vc survey pg` | the mapping lists the song table; review `config/source_mapping.yaml` |
+| Ingest the source | `vc ingest pg` | records = number of source songs (about 70,000) |
+| Ingest the lyrics | `vc ingest lyrics roman` and `vc ingest lyrics devanagari` | record counts are near the source's lyric counts; **not 0** (the trial had 0) |
+| Freeze | `vc snapshot freeze` | `vc snapshot frozen` lists the three snapshots. **Never repeated** (FR-60) |
+| Seed | `vc seed` | one recording per source song; the report lists flagged values |
+
+## 3. Cutover from the trial
+
+Do these in one sitting, so no check is made on the trial after its export.
+
+1. On the Mac: stop the trial curator app, then
+   `verimu catalog export trial --out ~/verimu-backups/trial-export-<date>.json.gz`.
+   Note the counts it prints.
+2. Copy the file to the server (`scp`), then `vc import trial <file>`.
+   - Refused for a missing curator: add the account (step 1.6) and import again.
+   - Refused for songs not in this catalog: the trial copy of the source differs. Check the
+     listed songs, then import with `--skip-unmatched`, which leaves them out and lists them.
+   - Check: the snapshot record counts, checks and seconds match the export's figures.
+     Importing the same file again imports nothing.
+3. `vc views checks --count 100` recreates the open upload checks.
+4. Tell the curators the new address: `http://<lan-address>:8765`.
+5. Keep the trial container and its daily backup until step 2's counts match. Then, with the
+   product owner's agreement: `docker rm -f -v verimu-trial`.
+
+## 4. Popularity, focus set and baseline (slice 6)
+
+| Step | Command | Check |
+|---|---|---|
+| Ingest the lists | `vc ingest lists <file>` (from `config/popularity_list_template.csv`) | per list: entries and bad rows; fix bad rows in the file and re-ingest |
+| Match | `vc lists match` | per list: matched, ambiguous, weak, unmatched |
+| Trial cut | `vc segment --trial --out reports/popularity-trial` | the product owner reviews the totals (design §14.1) and approves, with the date |
+| Segments | `vc segment` | popular and long-tail per decade; a rerun writes nothing |
+| Focus set | `vc focus draw --seed <n> --approval "product owner, <date>"` | members, popular, drawn; stops if popular originals exceed P-11 |
+| Baseline | `vc baseline draw --seed <n>` | 200 popular and 200 long-tail; 400 band-3 items in the queue |
+
+Write each seed into the plan's status table. The draws are never repeated; when a list is
+added later: `vc ingest lists`, `vc lists match`, `vc segment`, then
+`vc focus grow --reason "<list> added"`.

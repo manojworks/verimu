@@ -865,6 +865,8 @@ All random choices use stored seeds, and all iteration orders are sorted. The co
 - The content-addressed audio store is backed up once after each inventory.
 - Secrets are kept in an environment file readable only by the service user.
 - Source credentials are read-only and separate from catalog credentials.
+- **Delivered in slice 7a** (`deploy/`): a systemd unit for the curator app; a backup service and nightly timer; `backup.sh`, which checks each dump is readable and fails when the weekly off-server target is missing; `restore-check.sh`, which restores the newest dump into a scratch database and compares row counts; the `vc` wrapper, which loads the environment file inside the shell so no secret appears on a command line; and `RUNBOOK.md`.
+- Client tools on the server must match its PostgreSQL version: a newer `pg_restore` cannot restore into an older server.
 
 **Release gate (NFR-06).** Nothing in Increment 1 is built for it. A release checklist item points to `permissions-tracker.xlsx`.
 

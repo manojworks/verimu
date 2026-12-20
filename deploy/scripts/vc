@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Run a catalog command on the server as the verimu user, with /etc/verimu/verimu.env loaded
+# inside the shell, so no secret appears on a command line (rule 11).
+# Usage: deploy/scripts/vc <command> [args...]   for example: deploy/scripts/vc params show
+set -euo pipefail
+ENV_FILE="${VERIMU_ENV_FILE:-/etc/verimu/verimu.env}"
+exec sudo -u verimu bash -c 'set -a; . "$0"; set +a; cd /opt/verimu; exec .venv/bin/verimu catalog "$@"' \
+    "$ENV_FILE" "$@"
