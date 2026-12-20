@@ -1,5 +1,5 @@
 # Proposal: popularity signal (D-1) and P-08
-Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) signed off 2026-12-17. Version 6, 2026-12-17: four radio lists for day 1, a two-list floor, a single-list watch list, and lists added later as access is gained. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
+Author: Manoj Saxena. Status: step 1 (method) signed off 2026-12-14; step 2 (lists and boundary) signed off 2026-12-17; step 3 (searched uploads and the focus-set size) open. Version 7, 2026-12-20: search sample results and three options for step 3 (§6a). Version 6, 2026-12-17: four radio lists for day 1, a two-list floor, a single-list watch list, and lists added later as access is gained. Version 5, 2026-12-15: other uploads found by search (fan or official), a 500-song search sample, and curator upload-count checks for the 1950s to the 1980s. Version 4, 2026-12-15: near-identical titles and the check on linked videos added. Version 3, 2026-12-14: adds view counts as a second signal (product manager), combined with curated lists by option 2; popularity is decided per song (same title and lyrics), medleys excluded.
 Related: [design.md](design.md) §14.1 and D-1; [spec.md](spec.md) P-08 and open question 2.
 
 ## 1. The decision asked for
@@ -156,11 +156,48 @@ The trial cut (Part 2) still runs once the four lists are collected, to show the
 - **The popular share per decade.** Under the combined rule it is no longer about 10 % by design: newer decades may have a large popular share from views. That is accepted, but the trial shows it before sign-off.
 - **The size of the popular segment against the focus set.** The focus set includes every popular recording, up to about 10,000 (P-11). If the popular recordings exceed that, the product owner raises P-11 or keeps the highest-ranked ones (spec FR-05).
 
+## 6a. Search sample results and the focus-set size (2026-12-20)
+The 500-song search sample (§3) finished on 2026-12-20. The views trial cut was rerun on the trial catalog the same day (`verimu catalog segment --trial`; views snapshot of 2026-12-14, searches of 2026-12-15 to 2026-12-20).
+
+**Linked videos only.**
+- 69,291 songs: **8,743 popular by views (12.6 %), 60,548 long-tail.** It was 8,702 on 2026-12-15; the near-identical title joins (§3) account for the difference.
+- The popular share per decade: 0 % in the 1930s, 0.1 % in the 1940s, 0.4 % in the 1950s, 4.5 % in the 1960s, 7.7 % in the 1970s, 10.3 % in the 1980s, 18 % in the 1990s, 16 % in the 2000s, 24 % in the 2010s and 43 % in the 2020s.
+- Grouping used the lyrics columns of the source database. The trial's lyrics-file snapshots are empty, but the seeded lyrics values are not (57,183 Roman, 47,325 Devanagari).
+
+**Searched uploads, per decade.** "Now popular" means the song reaches 1,000,000 views once its other uploads are counted. The range is a 95 % Wilson interval. The estimate scales the rate to the decade's songs that the linked videos do not make popular.
+
+| Decade | Sampled | Uploads found | Now popular | Rate (95 % range) | Not yet popular | Estimated new popular songs |
+|---|---|---|---|---|---|---|
+| 1930s | 14 | 7 | 0 | 0 % (0–22 %) | 933 | 0 (0–200) |
+| 1940s | 81 | 51 | 1 | 1.2 % (0.2–6.7 %) | 5,426 | 70 (10–360) |
+| 1950s | 126 | 93 | 12 | 9.5 % (5.5–16 %) | 8,434 | 800 (470–1,340) |
+| 1960s | 87 | 63 | 11 | 12.6 % (7–21 %) | 5,846 | 740 (420–1,240) |
+| 1970s | 91 | 56 | 6 | 6.6 % (3–14 %) | 6,136 | 410 (190–840) |
+| 1980s | 101 | 65 | 11 | 10.9 % (6–19 %) | 6,804 | 740 (420–1,260) |
+| **Total** | **500** | **335** | **41** | **8.2 %** | **33,579** | **about 2,750 (1,500–5,200)** |
+
+- Two thirds of the sampled songs have other uploads that match. About one in twelve crosses 1,000,000 views.
+- The decades 1950s–1980s gain the most: the linked videos under-count them, as §6 expected.
+- Curator upload checks so far: 10 done (8 count about right, 1 corrected, 1 cannot tell) of 100.
+
+**The problem.** If every pre-1990 song were searched, about 8,743 + 2,750 = 11,500 songs would be popular by views. That is before any list is added (the four day-1 lists are not yet collected). It is above P-11 = 10,000, so `verimu catalog focus draw` refuses (FR-05; design §14.2). Searching every song is also costly: 33,079 songs are left to search, about 350 days at 95 a day on the free quota.
+
+**Options for the product owner.**
+
+| Option | Rule | Cost | Effect |
+|---|---|---|---|
+| 1 | **Linked uploads only for M1.** Searched uploads count for no song, so the 500 sampled songs are treated like the rest. The sample result is disclosed as a known bias (§7), with the rate per decade. | None. The cutover and the draws (plan-m1 WP8) can go ahead. | Popular stays about 8,700 plus the lists, under P-11, so the long-tail draw still fills the focus set. About 2,750 classic songs (1950s–1980s) stay long-tail unless a list names them; the day-1 lists cover those decades. Songs a later search makes popular are added with `focus grow`, while P-11 allows. |
+| 2 | **Search every pre-1990 song, then raise P-11** to hold every popular song (likely 12,000 or more with the lists). | A larger YouTube quota, which needs YouTube's compliance review (§3). The draws wait until the searches finish: weeks to months. | The most accurate popular segment. A larger focus set means more pipeline review items within the same 4 hours a week, so each recording is reviewed later. |
+| 3 | **Search every pre-1990 song, keep P-11 = 10,000,** and fill the focus set with the highest-ranked popular songs (design §14.1, step 5). | The same quota and delay as option 2. | The focus set stays the planned size, but holds almost no long-tail draw, so long-tail recordings get no pipeline review items in M1. Popular songs below the cut are left out of the focus set, so FR-05 ("every popular recording") is not met and needs a recorded exception. |
+
+**Author's recommendation:** option 1 for M1. It costs nothing, keeps the focus set within P-11 with a long-tail draw, and the bias is measured and disclosed. Searching can follow if the quota is granted, with `focus grow` adding the songs it finds.
+
 ## 7. Known bias, to be disclosed
 - **Views favour recent songs.** Online video only exists from 2005, and newer films are promoted online. This is accepted by the product manager; lists keep the older decades represented.
 - **Views count every viewer,** not only the target listeners (born 1970s–1990s). Views may be inflated by promotion, and an upload may be removed or merged later. The dated snapshot fixes the numbers used.
 - **Curated lists** favour famous singers and composers, and each kind of list has its own slant: radio favours what was broadcast most, anthologies each era's best-known hits.
 - **Decades** come from release years in the uncleaned source data, which may be wrong for some records.
+- **Searched uploads** (pending step 3, §6a): under option 1, songs whose other uploads would make them popular stay long-tail: about 8 % of pre-1990 songs the linked videos do not make popular (search sample, 2026-12-20).
 
 The quality report names the lists and the view snapshot used, shows per decade how many songs each signal made popular, and states these biases (design §14.1).
 
@@ -177,5 +214,8 @@ The quality report names the lists and the view snapshot used, shows per decade 
 **Step 2: lists and boundary. Signed off by the product owner, 2026-12-17.**
 - [x] Day-1 lists: *Bhoole Bisre Geet*, *Chhaya Geet*, *Purani Filmon Ka Sangeet* and Binaca Geetmala 1954–1980; others added as access is gained (§5).
 - [x] Boundary rule: two or more lists (§6, option A), with single-list songs kept on a watch list. P-08 in spec.md is updated and loses its "proposed" label.
+
+**Step 3: searched uploads and the focus-set size. Open.**
+- [ ] One of the options in §6a: 1 (linked uploads only for M1), 2 (search every pre-1990 song and raise P-11) or 3 (search every pre-1990 song, keep P-11, rank).
 
 The focus-set and baseline draws (plan-m1.md, WP8) run once the four lists are collected, matched and the trial cut has been reviewed.
