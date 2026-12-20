@@ -17,12 +17,19 @@ server's LAN address.
    sudo -u postgres createdb -O verimu_owner verimu_catalog
    ```
    Choose the two passwords now. They go only in `/etc/verimu/verimu.env` (rule 11).
-3. **Service user and code:**
+3. **Service user and code.** `verimu` has its home in `/var/lib/verimu` (uv's Python and cache
+   go there), and the code in `/opt/verimu`. The admin account may act as `verimu` without a
+   password, but not as root, so routine pipeline commands need no `sudo` password:
    ```
-   sudo useradd --system --home /opt/verimu --shell /usr/sbin/nologin verimu
-   sudo git clone <repository> /opt/verimu && cd /opt/verimu && sudo uv sync --frozen
-   sudo chown -R verimu:verimu /opt/verimu
+   sudo apt-get update && sudo apt-get install -y git curl
+   curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+   sudo useradd --system --create-home --home-dir /var/lib/verimu --shell /usr/sbin/nologin verimu
+   sudo git clone https://github.com/manojworks/verimu /opt/verimu && sudo chown -R verimu:verimu /opt/verimu
+   echo "$USER ALL=(verimu) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/verimu-admin
+   sudo chmod 440 /etc/sudoers.d/verimu-admin && sudo visudo -c
+   sudo -u verimu bash -c 'cd /opt/verimu && uv sync --frozen'
    ```
+   - Check: `sudo -n -u verimu /opt/verimu/.venv/bin/verimu catalog --help` prints the commands.
 4. **Environment file** `/etc/verimu/verimu.env`, mode 600, owner `verimu`. Start from
    `.env.example`. It must set:
    - `VERIMU_CATALOG_DB_URL` (verimu_app) and `VERIMU_CATALOG_OWNER_DB_URL` (verimu_owner);
@@ -61,7 +68,7 @@ server's LAN address.
    sudo cp deploy/systemd/verimu-backup.{service,timer} /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now verimu-backup.timer
    sudo systemctl start verimu-backup
-   sudo -u postgres bash -c 'set -a; . /etc/verimu/backup.env; set +a; /opt/verimu/deploy/scripts/restore-check.sh'
+   cd / && sudo -u postgres env $(sudo grep -v '^#' /etc/verimu/backup.env | xargs) /opt/verimu/deploy/scripts/restore-check.sh
    ```
    - Check: the restore check ends with `passed` (M1 "Done when" point 5). Repeat it monthly.
 
