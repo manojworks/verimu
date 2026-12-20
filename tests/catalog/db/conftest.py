@@ -1,4 +1,4 @@
-"""Database fixtures: a PostgreSQL 16 container with the catalog roles and migrations applied.
+"""Database fixtures: a PostgreSQL 19 container with the catalog roles and migrations applied.
 
 Each test runs inside a transaction that is rolled back, so append-only tables never need
 cleaning. Tests that expect an error use `rejected()`, which wraps the statement in a
@@ -32,7 +32,7 @@ def _docker_available() -> bool:
 
 @pytest.fixture(scope="session")
 def admin_url() -> Iterator[URL]:
-    """A PostgreSQL 16 container with the catalog roles created. Yields the superuser URL."""
+    """A PostgreSQL 19 container with the catalog roles created. Yields the superuser URL."""
     if not _docker_available():
         pytest.skip("Docker is not running: database tests need a PostgreSQL container.")
     # The Ryuk reaper container mounts the Docker socket, which Docker Desktop on macOS
@@ -41,7 +41,8 @@ def admin_url() -> Iterator[URL]:
     os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
     from testcontainers.community.postgres import PostgresContainer
 
-    with PostgresContainer("postgres:16-alpine", driver="psycopg") as pg:
+    with PostgresContainer(os.environ.get("VERIMU_TEST_PG_IMAGE", "postgres:19-alpine"),
+                           driver="psycopg") as pg:
         url = make_url(pg.get_connection_url())
         roles_sql = (ROOT / "deploy" / "sql" / "roles.sql").read_text()
         roles_sql = roles_sql.replace(":'owner_password'", f"'{OWNER_PASSWORD}'")

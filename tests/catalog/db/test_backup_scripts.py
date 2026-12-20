@@ -26,6 +26,8 @@ def run(script: str, env: dict[str, str]) -> subprocess.CompletedProcess:
 
 @pytest.fixture
 def backup_env(admin_url, tmp_path):
+    if tools_differ_from_server(admin_url):
+        pytest.skip("local PostgreSQL client tools differ in version from the test server")
     name = "verimu_catalog_backup_" + tmp_path.name[-8:].lower().replace("-", "_")
     create_catalog_db(admin_url, name)
     return {"PGHOST": admin_url.host, "PGPORT": str(admin_url.port),
@@ -34,21 +36,20 @@ def backup_env(admin_url, tmp_path):
             "VERIMU_BACKUP_OFFSITE_DAY": "0"}
 
 
-def client_newer_than_server(admin_url) -> bool:
-    """pg_restore newer than the server emits settings the server rejects; the runbook
-    installs matching client tools on the catalog server."""
+def tools_differ_from_server(admin_url) -> bool:
+    """pg_dump refuses a newer server, and a newer pg_restore emits settings an older server
+    rejects. The catalog server's tools match its PostgreSQL 19, so these tests need local
+    client tools of the test server's version."""
     out = subprocess.run(["pg_restore", "--version"], capture_output=True, text=True).stdout
     client = int(out.split()[-1].split(".")[0])
     engine = create_engine(admin_url)
     with engine.connect() as conn:
         server = int(conn.execute(text("SHOW server_version_num")).scalar_one()) // 10000
     engine.dispose()
-    return client > server
+    return client != server
 
 
 def test_backup_then_restore_check(backup_env, admin_url):
-    if client_newer_than_server(admin_url):
-        pytest.skip("local pg_restore is newer than the test server")
     r = run("backup.sh", backup_env)
     assert r.returncode == 0, r.stderr
     dumps = list(Path(backup_env["VERIMU_BACKUP_DIR"]).glob("verimu-catalog-*.dump"))

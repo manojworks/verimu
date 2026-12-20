@@ -8,9 +8,9 @@ server's LAN address.
 
 ## 1. Server setup (once)
 
-1. **PostgreSQL 16, with client tools of the same version.** A newer `pg_restore` cannot
-   restore into a version 16 server.
-   - Check: `psql --version` and `pg_restore --version` both say 16.
+1. **PostgreSQL 19, with client tools of the same version** (design D-2, 2026-12-20). An older
+   `pg_dump` refuses a newer server, and a newer `pg_restore` cannot restore into an older one.
+   - Check: `psql --version` and `pg_restore --version` both say 19.
 2. **Roles and database**, as the postgres superuser:
    ```
    sudo -u postgres psql -v owner_password=... -v app_password=... -f deploy/sql/roles.sql

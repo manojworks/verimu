@@ -49,4 +49,4 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["db: needs a PostgreSQL 16 container (Docker)"]
+markers = ["db: needs a PostgreSQL 19 container (Docker)"]

@@ -14,5 +14,5 @@ jobs:
           python-version: "3.12"
       - run: uv sync --locked
       - run: uv run ruff check
-      # Database tests start PostgreSQL 16 in Docker through testcontainers.
+      # Database tests start PostgreSQL 19 in Docker through testcontainers.
       - run: uv run pytest

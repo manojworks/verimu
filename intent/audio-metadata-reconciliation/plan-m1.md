@@ -22,7 +22,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP8 Popularity: lists, matching, segments (6a) | 6a | done | 83e2200 | Migration 0008 (four list sources, parameter set 2, `popularity`, watch-list view); `ingest lists`, `lists match`, `segment`, list part of `segment --trial`. Tested on a fixture catalog. Real run waits for the four lists. |
 | WP8 Focus set, baseline draw, baseline screen (6b) | 6b | done | 62ea38c | Migration 0009 (`focus_set`, `focus_member`); `focus draw`, `focus grow`, `baseline draw`; baseline screen (all fields, shared citation, split time). End-to-end fixture run reproducible. Real draws after slice 7. Name suggestions while typing not built. |
 | WP10 Deployment: export, import, service, backups, runbook (7a) | 7a | done | d7b44bb | Slice 7 proposal approved by the product owner 2026-12-19 ([doc](https://claude.ai/artifact/Rm33N96xztmHPw8YTUJRyD)). `export trial` / `import trial` (round trip tested; real trial export checked: 55,090 videos, 475 searched songs, 10 checks); systemd units; backup and restore-check scripts (tested on PostgreSQL 18; skipped here on 16 because the local client is 18); `deploy/RUNBOOK.md`. |
-| WP10 Deployment on the server (7b) | 7b | waiting | | Needs answers to the proposal's questions: the server and access, sources on the server, the off-server backup target, the LAN address. D-1 step 3 decided (product owner, 2026-12-20): option 1, linked uploads only for M1, with the search sample extended to 300 songs per decade, 1950s–2010s (d1-popularity-proposal.md §6a). Built 2026-12-20: segments count linked uploads only (`segment-2`), and `views sample --extend` adds the larger sample; the extension draw and its about 18 days of searches are still to run. The trial is backed up daily until the cutover. |
+| WP10 Deployment on the server (7b) | 7b | in progress | | Server (product owner, 2026-12-20): `verimu-catalog`, 10.0.0.179 (DHCP until a reservation is set), Ubuntu 26.04 LTS, reached over SSH from the Mac; the product owner runs the `sudo` steps. PostgreSQL 19 for the catalog (design D-2, 2026-12-20). Code from the public repository github.com/manojworks/verimu. Still open: the source database, the lyrics folders, the off-server backup target, the cutover date. D-1 step 3 decided (product owner, 2026-12-20): option 1, linked uploads only for M1, with the search sample extended to 300 songs per decade, 1950s–2010s (d1-popularity-proposal.md §6a). Built 2026-12-20: segments count linked uploads only (`segment-2`), and `views sample --extend` adds the larger sample; the extension draw and its about 18 days of searches are still to run. The trial is backed up daily until the cutover. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
 ## 1. Scope
@@ -60,7 +60,7 @@ Building M1 as written exposed these gaps. Their resolutions are now part of des
 ### WP0. Repository and tooling
 - Python 3.12 project (`pyproject.toml`, uv), with all catalog code in the `src/verimu/catalog/` package (design §3). Commands are grouped under `verimu catalog`.
 - ruff and pytest; Hypothesis for property tests.
-- A PostgreSQL 16 test container (docker compose) for database tests.
+- A PostgreSQL test container for database tests: version 19 since 2026-12-20 (design D-2).
 - A GitHub Actions workflow that runs lint and tests on every push.
 - Typer CLI skeleton, `verimu catalog --help`. Configuration comes from an environment file (§16).
 - Every CLI stage writes a `pipeline_run` row with its code SHA, `parameter_set` and snapshot IDs.
@@ -196,7 +196,7 @@ WP0 ─► WP1 ─► WP2 ─► WP3 ─► WP4 ─► WP5 ─► WP7 ─► WP8
 - WP6 (keys) can run alongside WP2 to WP5.
 - WP11 (audio benchmark) is independent and can run at any time.
 - WP9 can start on fixture data as soon as WP1 is done. It needs WP7 for real data.
-- **When the catalog server is needed.** Development and testing up to WP4, and WP6 and WP9, run on a developer machine with a PostgreSQL test container. The survey in WP3 can run from any machine on the LAN. The catalog server (a standalone Linux machine on the same LAN as the sources) must be ready for the first real ingest and freeze (WP5), and always before the curator's first decision (FR-60). Start setting it up while WP3 and WP4 are built: PostgreSQL 16, an off-server backup target, and read-only access to the source database and lyrics folders. Waiting has no data-quality cost; it only moves the curator's start date. A snapshot frozen elsewhere and moved with `pg_dump` is a fallback, not the plan.
+- **When the catalog server is needed.** Development and testing up to WP4, and WP6 and WP9, run on a developer machine with a PostgreSQL test container. The survey in WP3 can run from any machine on the LAN. The catalog server (a standalone Linux machine on the same LAN as the sources) must be ready for the first real ingest and freeze (WP5), and always before the curator's first decision (FR-60). Start setting it up while WP3 and WP4 are built: PostgreSQL 19 (16 until 2026-12-20, design D-2), an off-server backup target, and read-only access to the source database and lyrics folders. Waiting has no data-quality cost; it only moves the curator's start date. A snapshot frozen elsewhere and moved with `pg_dump` is a fallback, not the plan.
 - **Freeze early.** Take and freeze the snapshot (WP5) as soon as the adapters work, before any curator decision.
 - **If D-1 is still open when the rest is done:** deploy M1 without WP8. The curator can still use search, the song page and Flag or correct, so the app gets real use before the baseline starts.
 
@@ -230,7 +230,7 @@ Already decided (2026-12-09): the stack and hosting (D-2), and no GPU on the cat
 - **Access:**
   - read-only credentials for the source database;
   - read access to both lyrics folders;
-  - the catalog server, with PostgreSQL 16.
+  - the catalog server, with PostgreSQL 19 (design D-2).
 - **D-1:** signed off (step 1 on 2026-12-14, step 2 on 2026-12-17). Still needed: the four day-1 lists collected into the template, about a day or two each for the three radio programmes, less for Geetmala. Non-curator time.
 - **Design updates:** done. G-1 to G-10 were incorporated into design.md on 2026-12-09.
 - **Capacity:** the baseline needs about 30 curator hours, roughly 8 weeks at 4 hours a week (spec open question 1). Decide whether to keep P-10 at 400 before the draw.
