@@ -863,6 +863,8 @@ All random choices use stored seeds, and all iteration orders are sorted. The co
 
 **Operations**
 - A nightly `pg_dump` of the catalog DB, kept for 30 days, plus a weekly off-server copy.
+  - **Changed (product owner, 2026-12-20):** the second copy goes to an external USB disk on the catalog server (`/mnt/bluesea`, ext4), every night, kept 365 days. It survives a failed internal disk, but not a fault that hits the whole server (power surge, theft, a deletion on the server). A copy on another machine or in the cloud can be added later.
+  - The backup refuses to copy, and fails, when the disk is not mounted: an unplugged disk leaves an empty folder on the server's own disk.
 - The content-addressed audio store is backed up once after each inventory.
 - Secrets are kept in an environment file readable only by the service user.
 - Source credentials are read-only and separate from catalog credentials.

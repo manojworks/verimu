@@ -6,6 +6,7 @@ After=postgresql.service
 [Service]
 Type=oneshot
 User=postgres
-# VERIMU_BACKUP_DIR, VERIMU_BACKUP_OFFSITE and the other settings in backup.sh.
+# VERIMU_BACKUP_DIR, VERIMU_BACKUP_OFFSITE, VERIMU_BACKUP_OFFSITE_MOUNT and the other
+# settings in backup.sh (see deploy/RUNBOOK.md step 8).
 EnvironmentFile=/etc/verimu/backup.env
 ExecStart=/opt/verimu/deploy/scripts/backup.sh

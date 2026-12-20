@@ -47,9 +47,16 @@ server's LAN address.
    sudo systemctl daemon-reload && sudo systemctl enable --now verimu-curator
    ```
    - Check: `curl -s -o /dev/null -w '%{http_code}' http://<lan-address>:8765/login` prints 200.
-8. **Backups:** `/etc/verimu/backup.env` (mode 600) sets `VERIMU_BACKUP_DIR` (for example
-   `/var/backups/verimu`, owned by postgres) and `VERIMU_BACKUP_OFFSITE` (the weekly rsync
-   target). Then:
+8. **Backups:** `/etc/verimu/backup.env` (mode 600) holds:
+   ```
+   VERIMU_BACKUP_DIR=/var/backups/verimu
+   VERIMU_BACKUP_OFFSITE=/mnt/bluesea/verimu
+   VERIMU_BACKUP_OFFSITE_MOUNT=/mnt/bluesea
+   VERIMU_BACKUP_OFFSITE_DAY=daily
+   ```
+   The second copy goes every night to the external disk, which is mounted by UUID with
+   `nofail` (design §16, 2026-12-20). If the disk is not mounted, the backup keeps the local dump
+   and fails, and `systemctl status verimu-backup` shows it. Then:
    ```
    sudo cp deploy/systemd/verimu-backup.{service,timer} /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now verimu-backup.timer

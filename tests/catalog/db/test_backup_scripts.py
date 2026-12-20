@@ -65,13 +65,38 @@ def test_backup_then_restore_check(backup_env, admin_url):
     assert "parameter_set" in r.stdout
 
 
-def test_weekly_off_server_copy(backup_env, tmp_path):
+def mount_of(path: Path) -> str:
+    """The mount point holding `path`, as df reports it."""
+    out = subprocess.run(["df", "-P", str(path)], capture_output=True, text=True).stdout
+    return out.splitlines()[1].split()[-1]
+
+
+def test_weekly_second_copy(backup_env, tmp_path):
     today = {"VERIMU_BACKUP_OFFSITE_DAY": str(dt.date.today().isoweekday())}
     r = run("backup.sh", {**backup_env, **today})
     assert r.returncode == 2 and "VERIMU_BACKUP_OFFSITE is not set" in r.stderr
     offsite = tmp_path / "offsite"
     offsite.mkdir()
     r = run("backup.sh", {**backup_env, **today, "VERIMU_BACKUP_OFFSITE": str(offsite)})
+    assert r.returncode == 0, r.stderr
+    assert len(list(offsite.glob("verimu-catalog-*.dump"))) == 1
+
+
+def test_nightly_copy_to_a_mounted_disk(backup_env, tmp_path):
+    """The catalog server copies every night to its external disk (product owner,
+    2026-12-20), and only when that disk is mounted."""
+    offsite = tmp_path / "disk" / "verimu"
+    offsite.mkdir(parents=True)
+    nightly = {"VERIMU_BACKUP_OFFSITE_DAY": "daily", "VERIMU_BACKUP_OFFSITE": str(offsite)}
+    # Not a mount point, as when the disk is unplugged: refused, nothing copied.
+    r = run("backup.sh", {**backup_env, **nightly,
+                          "VERIMU_BACKUP_OFFSITE_MOUNT": str(tmp_path / "disk")})
+    assert r.returncode == 3 and "is not mounted" in r.stderr
+    assert not list(offsite.iterdir())
+    assert len(list(Path(backup_env["VERIMU_BACKUP_DIR"]).glob("*.dump"))) == 1   # kept
+    # The real mount point holding the folder: copied.
+    r = run("backup.sh", {**backup_env, **nightly,
+                          "VERIMU_BACKUP_OFFSITE_MOUNT": mount_of(offsite)})
     assert r.returncode == 0, r.stderr
     assert len(list(offsite.glob("verimu-catalog-*.dump"))) == 1
 
