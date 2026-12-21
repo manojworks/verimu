@@ -95,7 +95,9 @@ Do these in one sitting, so no check is made on the trial after its export.
      listed songs, then import with `--skip-unmatched`, which leaves them out and lists them.
    - Check: the snapshot record counts, checks and seconds match the export's figures.
      Importing the same file again imports nothing.
-3. `vc views checks --count 100` recreates the open upload checks.
+3. `vc views checks --count <n>` recreates the open upload checks. `--count` is the number of
+   *new* checks, not a total: give the trial's open count (the export's checks minus the done
+   ones). Songs already checked are skipped.
 4. Tell the curators the new address: `http://<lan-address>:8765`.
 5. Keep the trial container and its daily backup until step 2's counts match. Then, with the
    product owner's agreement: `docker rm -f -v verimu-trial`.

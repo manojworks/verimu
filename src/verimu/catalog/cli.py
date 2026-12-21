@@ -285,13 +285,12 @@ def views_sample(
             sample = stages.views_sample(_app_engine(), size, seed)
     except stages.StageError as e:
         _fail(str(e))
-    if extend:
-        typer.echo("Added to the sample:")
     by: dict[str, int] = {}
     for e in sample:
         by[e["decade"]] = by.get(e["decade"], 0) + 1
-    typer.echo(f"Sample of {len(sample)} songs: " + ", ".join(f"{d} {n}" for d, n in
-                                                            sorted(by.items())))
+    label = "Added to the sample" if extend else "Sample of"
+    typer.echo(f"{label} {len(sample)} songs: " + ", ".join(f"{d} {n}" for d, n in
+                                                          sorted(by.items())))
 
 
 @views_app.command("search")
@@ -317,7 +316,9 @@ def views_search(
 
 @views_app.command("checks")
 def views_checks(
-    count: Annotated[int, typer.Option(help="Check items to create.")] = 100,
+    count: Annotated[int, typer.Option(
+        help="New check items to create, not a total; songs already checked are skipped.")]
+    = 100,
 ) -> None:
     """Create upload-count check items for curators (1950s to 1980s, band 5)."""
     try:
