@@ -5,7 +5,7 @@ Implements: [design.md](design.md) §18, milestone M1. Spec: [spec.md](spec.md).
 This plan splits M1 into work packages, gives their order and says when M1 is done. Section numbers (§) refer to design.md. Requirement IDs refer to spec.md.
 
 ## 0. Status
-Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
+Updated when a slice finishes, in that slice's commit. Last update: 2026-12-21.
 
 | WP | Slice | State | Commit | Notes |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP6 Comparison keys | 2 | done | b16679a | |
 | WP3 Survey and `pg_source` | 3 | done | 7656562 | Mapping reviewed (version 2, 5363f7e). |
 | WP4 `lyrics_files` | 3 | done | 7656562 | |
-| WP5 Frozen baseline | 3 | built | 7656562 | The real freeze waits for the catalog server (WP10). |
+| WP5 Frozen baseline | 3 | done | 7656562 | Frozen on the catalog server on 2026-12-20 (snapshots 1–3, slice 7b). |
 | WP7 Seed | 4 | done | 9f8e944 | Checked on a local copy of the real data. |
 | WP9 Curator web app | 5 | done, except the baseline layout | 887c23d | The baseline item layout moves to slice 6. |
 | WP8 Popularity: views and trial | trial | in progress | fa3ca98 | Daily 95-song upload search running; then 100 curator upload checks. |
@@ -24,6 +24,11 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-17.
 | WP10 Deployment: export, import, service, backups, runbook (7a) | 7a | done | d7b44bb | Slice 7 proposal approved by the product owner 2026-12-19 ([doc](https://claude.ai/artifact/Rm33N96xztmHPw8YTUJRyD)). `export trial` / `import trial` (round trip tested; real trial export checked: 55,090 videos, 475 searched songs, 10 checks); systemd units; backup and restore-check scripts (tested on PostgreSQL 18; skipped here on 16 because the local client is 18); `deploy/RUNBOOK.md`. |
 | WP10 Deployment on the server (7b) | 7b | done | c9c522f, cutover 2026-12-21 | Server (product owner, 2026-12-20): `verimu-catalog`, 10.0.0.179 (DHCP until a reservation is set), Ubuntu 26.04 LTS, reached over SSH from the Mac; the product owner runs the `sudo` steps. PostgreSQL 19 for the catalog (design D-2, 2026-12-20). Code from the public repository github.com/manojworks/verimu. Source database: `manjodb` on 10.0.0.27 (PostgreSQL 16), read through `claude-read` (SELECT only, checked 2026-12-20). Lyrics: copied once from `manjo` to `/srv/verimu/lyrics/{roman,devanagari}` (57,174 and 47,325 files, checksums match), owned by root and read-only (2026-12-20). Backups (product owner, 2026-12-20): the second copy goes every night to the external ext4 disk `/mnt/bluesea` on the server (folder `verimu`, owned by postgres, mode 700); off-disk, not off-server. Server catalog (2026-12-20): source and both lyrics folders ingested and **frozen** (snapshots 1–3; the source snapshot is identical to the trial's of 2026-12-13), then seeded: 69,940 recordings, 13,689 people, 11,410 albums, 718,760 values, as on the trial. **Left on the trial (product owner, 2026-12-20):** six curator decisions made under the shared `trial` login on 2026-12-14 while reviewing the app, citing only "Google" (release year of recordings 19661 and 6136; Devanagari titles of 30979, 43947 and 64935; singers of 62839). They are not imported; a curator may raise them again on the server. Cutover (product owner, 2026-12-20): 2026-12-21 00:00 Pacific (03:00 Eastern, the server's time zone), after the server setup, ingest, freeze and seed; curators stop work from the trial export until the server is live. D-1 step 3 decided (product owner, 2026-12-20): option 1, linked uploads only for M1, with the search sample extended to 300 songs per decade, 1950s–2010s (d1-popularity-proposal.md §6a). Built 2026-12-20: segments count linked uploads only (`segment-2`), and `views sample --extend` adds the larger sample; the extension was drawn on the trial (seed 20261220; 1,695 songs added, 2,195 in all). **Cutover done 2026-12-21** (about 13:00 Eastern, later than the planned 03:00): the trial app was stopped, backed up and exported; the import matched the export (the view and search snapshots, 10 checks with 622 seconds, the 2,195-song sample with 570 searched). `views checks --count 100` created 100 new open checks (the trial's 90 plus 10 more, 25 per decade; `--count` is new checks, not a total, now said in the CLI help and the runbook). First server search the same day: 95 songs, 1,530 left (about 16 daily runs). Curators work at http://10.0.0.179:8765. The trial container and its volume were deleted on 2026-12-21 (product owner, 2026-12-21); its backups and exports stay on the Mac for 30 days, until 2027-01-20. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
+
+**Follow-ups** (each with its date; remove a line once done, in the commit that does it):
+- After 2027-01-20: delete the trial backups and exports in `~/verimu-backups` on the Mac (kept 30 days after the trial was deleted; product owner, 2026-12-21).
+- When the product owner sets the DHCP reservation for 10.0.0.179: check the address, then confirm it with the curators (open since 2026-12-20).
+- Daily until done: `vc views search --limit 95` on the server; 1,530 songs left on 2026-12-21, about 16 runs.
 
 ## 1. Scope
 
