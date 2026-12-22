@@ -101,6 +101,28 @@ def test_nightly_copy_to_a_mounted_disk(backup_env, tmp_path):
     assert len(list(offsite.glob("verimu-catalog-*.dump"))) == 1
 
 
+def test_list_collections_go_into_the_second_copy(backup_env, tmp_path):
+    """Collections live in /var/lib/verimu/lists and go into the nightly second copy
+    (product owner, 2026-12-22; design §14.1). Nothing already copied is removed."""
+    offsite = tmp_path / "offsite"
+    offsite.mkdir()
+    lists = tmp_path / "lists"
+    nightly = {"VERIMU_BACKUP_OFFSITE_DAY": "daily", "VERIMU_BACKUP_OFFSITE": str(offsite),
+               "VERIMU_BACKUP_FILES": str(lists)}
+    r = run("backup.sh", {**backup_env, **nightly})
+    assert r.returncode == 0, r.stderr
+    assert "does not exist yet; skipped" in r.stdout
+    (lists / "binaca" / "20261222T150324Z").mkdir(parents=True)
+    (lists / "binaca" / "20261222T150324Z" / "list.csv").write_text("list,entry_no\n")
+    r = run("backup.sh", {**backup_env, **nightly})
+    assert r.returncode == 0, r.stderr
+    copied = offsite / "files" / "lists" / "binaca" / "20261222T150324Z" / "list.csv"
+    assert copied.read_text() == "list,entry_no\n"
+    (lists / "binaca" / "20261222T150324Z" / "list.csv").unlink()
+    r = run("backup.sh", {**backup_env, **nightly})
+    assert r.returncode == 0 and copied.exists(), "the second copy keeps what it has"
+
+
 def test_restore_check_without_a_backup_fails(backup_env):
     r = run("restore-check.sh", backup_env)
     assert r.returncode == 1 and "no backup" in r.stderr

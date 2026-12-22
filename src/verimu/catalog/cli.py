@@ -1,7 +1,7 @@
 """The `verimu catalog` command group."""
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -12,6 +12,7 @@ from verimu.catalog import db, stages
 from verimu.catalog.adapters import pg_source, survey, youtube_views
 from verimu.catalog.config import get_settings
 from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
+from verimu.catalog.popularity import collect
 from verimu.catalog.registry import parameters, sources
 from verimu.catalog.seed.mapping import MappingError, load_mapping
 from verimu.catalog.seed.seed import SeedError
@@ -500,6 +501,38 @@ def import_trial(
                f"seconds); already imported: {r['checks_already_imported']}.")
     if r["unmatched_checks"]:
         typer.echo(f"Left out, song not in this catalog: trial items {r['unmatched_checks']}.")
+
+
+@lists_app.command("collect")
+def lists_collect(
+    name: Annotated[str, typer.Argument(help=f"The list: {', '.join(collect.COLLECTORS)}.")],
+    out: Annotated[Path, typer.Option(help="Folder for collections (kept out of the repo); "
+                                           "a new dated subfolder is made in it.")],
+    from_html: Annotated[Path | None, typer.Option(
+        help="Rebuild from a saved page instead of fetching it.")] = None,
+) -> None:
+    """Read a list's web page into a template CSV, with the raw page and a manifest
+    (design \u00a714.1 step 2). Writes nothing to the catalog."""
+    if name not in collect.COLLECTORS:
+        _fail(f"Unknown list {name!r}; known: {', '.join(collect.COLLECTORS)}.")
+    url, parse = collect.COLLECTORS[name]
+    fetched_at = datetime.now(UTC)
+    try:
+        page = from_html.read_bytes() if from_html else collect.fetch(url)
+        coll = parse(page, url)
+        folder = out / name / fetched_at.strftime("%Y%m%dT%H%M%SZ")
+        collect.write_collection(folder, page, "page.html", coll, fetched_at)
+    except (collect.CollectError, OSError, UnicodeDecodeError) as e:
+        _fail(str(e))
+    r = coll.report
+    typer.echo(f"{coll.list_name}: {r['entries']} entries, {r['skipped']} rows left out, "
+               f"{r['with_film']} with a film, {r['with_year']} with a year.")
+    for k, v in r.items():
+        if k not in ("entries", "skipped", "with_film", "with_year"):
+            typer.echo(f"  {k}: {v}")
+    for s in coll.skipped[:20]:
+        typer.echo(f"  left out ({s['reason']}): {s['cells']}")
+    typer.echo(f"Written to {folder}. Next: verimu catalog ingest lists {folder / 'list.csv'}")
 
 
 @lists_app.command("match")

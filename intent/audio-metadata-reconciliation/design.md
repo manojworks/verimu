@@ -738,15 +738,16 @@ Rules for the set of lists:
 - Each kind of list has its own slant: anthologies favour the best-known hits of each era, and radio lists favour what was broadcast most. The report shows each song's count from each kind separately as well as the total.
 - The product owner approves the final set of lists.
 
-**Lists for day 1 (product owner, 2026-12-17).** Four radio lists:
-- *Bhoole Bisre Geet* (Vividh Bharati), built from episode pages;
-- *Chhaya Geet* (Vividh Bharati), built from episode pages;
+**Lists for day 1 (product owner, 2026-12-17; changed 2026-12-22).** Three radio lists. *Bhoole Bisre Geet* was dropped on 2026-12-22: only 3 episode pages were found, below the 20-episode rule (d1-popularity-proposal.md §5).
+- *Chhaya Geet* (Vividh Bharati), built from episode pages. Its entries give the title only, with no film, so most match as ambiguous or weak; whether it stays is decided at the trial cut;
 - *Purani Filmon Ka Sangeet* (Radio Ceylon), built from track logs;
 - **Binaca Geetmala** year-end countdowns, 1954–1980, from the Sunil's Lists compilation (sunilslists.com). That compilation follows Ameen Sayani's *Geetmala Ki Chhaon Mein* series for Saregama, and its author left out a few countdown songs. It counts as the Geetmala list, not as an extra one. A song that charted in two years counts once. Only title, film and year are used; its credits are never evidence. Gaps are never filled from hindigeetmala.net, the origin of the source database.
 
 **Set aside until access is gained:** Carvaan and the Saregama/HMV series (one parent company; the product manager is negotiating access), the 1990s–2000s label compilations and the FM retro programmes.
 
-**Relaxed for day 1, and disclosed:** there are four lists, not five, all of the radio kind, and the 1980s have only *Chhaya Geet* (plus Geetmala for 1980). Songs that were popular but are on no list, or on only one, stay long-tail unless their views make them popular.
+**Relaxed for day 1, and disclosed:** there are three lists, not five, all of the radio kind, and the 1980s have only *Chhaya Geet* (plus Geetmala for 1980). Songs that were popular but are on no list, or on only one, stay long-tail unless their views make them popular.
+
+**Collecting a list.** `verimu catalog lists collect <list> --out <folder>` reads the list's public page and writes a new dated folder: the raw page, `list.csv` in the template format, and `manifest.json` (URL, time, SHA-256, collector version, counts). It writes nothing to the catalog. `--from-html` rebuilds from a saved page. A row it cannot read is reported and left out. Collections hold third-party data and are kept out of the repository: on the catalog server they live under `/var/lib/verimu/lists/<list>/`, one folder per list so a list's other sources sit beside it, and go into the nightly second copy (§16) (product owner, 2026-12-22). Built so far: `binaca` (2026-12-22).
 
 **Adding lists later.** The popular list does not need to be complete on day 1. When a new list is ingested:
 - the segment step reruns as a new run, and songs now on two or more lists become popular. Songs only ever gain popularity from a new list;
@@ -761,7 +762,7 @@ Rules for the set of lists:
 
 **List files (slice 6a).** Lists are collected in `config/popularity_list_template.csv` (UTF-8 CSV; product owner, 2026-12-17) and loaded with `verimu catalog ingest lists <file>`.
 - Columns: `list`, `entry_no`, `title`, `film`, `year`; optional `singers`, `music_director`, `rank`, `episode_date`, `source_url`. `singers` and `music_director` may hold several names separated by semicolons.
-- `list` names a registered list: `Bhoole Bisre Geet` is the source `list_bhoole_bisre_geet`. The four day-1 lists are registered by migration 0008. A later list is added with `verimu catalog source add`, with usage notes starting "Popularity only".
+- `list` names a registered list: `Bhoole Bisre Geet` is the source `list_bhoole_bisre_geet`. The four day-1 lists of 2026-12-17 are registered by migration 0008; `list_bhoole_bisre_geet` stays registered but receives no file after it was dropped (2026-12-22). A later list is added with `verimu catalog source add`, with usage notes starting "Popularity only".
 - `list` plus `entry_no` identify an entry. A repeated pair, a missing or unknown column, or an unregistered list refuses the whole file.
 - Other bad rows (no title or film, a year that is not a year) are kept in the snapshot with their problems, reported, and never matched.
 - A file holds the whole of each list it names: the latest snapshot of a list replaces the earlier ones. An unchanged list gets no new snapshot.
@@ -785,7 +786,7 @@ Rules for the set of lists:
 - view counts favour recent songs, which were promoted online, and count every viewer, not only the target listeners;
 - curated lists favour famous singers and composers;
 - **decades come from uncleaned data (G-8):** the popularity cut and the baseline strata use release years from the frozen snapshot, which may be wrong for some records. This is accepted, because the cut must be made before cleanup;
-- **day 1 lists are thin** (four radio lists, one for the 1980s): popular songs on fewer than two lists are missed unless their views make them popular. The report shows the single-list watch list beside the segment figures.
+- **day 1 lists are thin** (three radio lists from 2026-12-22, one for the 1980s, and that one names no films): popular songs on fewer than two lists are missed unless their views make them popular. The report shows the single-list watch list beside the segment figures.
 
 **Effect on parameters.** P-08 is "popular if at least 1,000,000 views, or on at least two curated lists" (product owner, 2026-12-17). The popular share is not fixed per decade: newer decades may have a large share from views, and decades with few lists a small one. The list trial cut still runs, to report these shares before the segments are used.
 
@@ -863,7 +864,7 @@ All random choices use stored seeds, and all iteration orders are sorted. The co
 
 **Operations**
 - A nightly `pg_dump` of the catalog DB, kept for 30 days, plus a weekly off-server copy.
-  - **Changed (product owner, 2026-12-20):** the second copy goes to an external USB disk on the catalog server (`/mnt/bluesea`, ext4), every night, kept 365 days. It survives a failed internal disk, but not a fault that hits the whole server (power surge, theft, a deletion on the server). A copy on another machine or in the cloud can be added later.
+  - **Changed (product owner, 2026-12-20):** the second copy goes to an external USB disk on the catalog server (`/mnt/bluesea`, ext4), every night, kept 365 days. It survives a failed internal disk, but not a fault that hits the whole server (power surge, theft, a deletion on the server). A copy on another machine or in the cloud can be added later. The list collections (`/var/lib/verimu/lists`, §14.1) go into the same nightly copy, under `files/`, and nothing there is deleted (product owner, 2026-12-22).
   - The backup refuses to copy, and fails, when the disk is not mounted: an unplugged disk leaves an empty folder on the server's own disk.
 - The content-addressed audio store is backed up once after each inventory.
 - Secrets are kept in an environment file readable only by the service user.

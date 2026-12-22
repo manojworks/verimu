@@ -110,8 +110,23 @@ These programmes have no single published playlist. Each programme's list is bui
 - **Used:** *Bhoole Bisre Geet* (row 5), *Chhaya Geet* (row 6), *Purani Filmon Ka Sangeet* (row 8) and the Binaca Geetmala year-end lists (row 4).
 - **Binaca Geetmala source:** the year-end countdowns 1954–1980 compiled on Sunil's Lists ([page](https://sunilslists.com/hindi-songs/binaca-geetmala-2/binaca-geetmala-collection-all-ranked-songs/)). The compiler follows Ameen Sayani's *Geetmala Ki Chhaon Mein* recordings for Saregama and has left out a few countdown songs. It names the film and year for every song. Its rank is a countdown position; the method counts only presence, so the rank is kept as an attribute and not used. A song that charted in two years counts once. Gaps are not filled from hindigeetmala.net, which is the origin of the source database. The page states no reuse terms, so it is added to the Release permissions review.
 - **Set aside until access is gained:** Carvaan (row 1) and the Saregama/HMV series (row 2), which share a parent company whose data is not freely available; the product manager is negotiating access with them and others. Rows 3 and 9 are set aside as well. *Jaimala* (row 7) has no source.
-- **Selection rules relaxed for day 1:** four lists instead of five, all radio. The 1980s have only *Chhaya Geet* (Geetmala covers 1980 only). This is disclosed in the report.
+- **Selection rules relaxed for day 1:** four lists instead of five, all radio (three from 2026-12-22, below). The 1980s have only *Chhaya Geet* (Geetmala covers 1980 only). This is disclosed in the report.
 - **Lists are added later** as access is gained. The popular segment does not need to be complete on day 1 (design §14.1, *Adding lists later*).
+
+**Sources rechecked (2026-12-22)**, through vividhbharti.org's own post index:
+- *Bhoole Bisre Geet:* 3 episode posts. Below the 20-episode rule.
+- *Chhaya Geet:* 32 posts, about 25 to 28 with a numbered song list. Qualifies, narrowly. The lists give the song title only (often its opening words), with **no film and no year**, so most entries are expected to match as ambiguous or weak.
+- *Jay Mala* (row 7): 12 posts, about 10 with song lists. *Sadabahar Geet*: about 7 posts. Both below the 20-episode rule. Programmes are not merged to reach it, because a list is one editorial selection (§4).
+- The site's posts all date from 2015 to 2018, so these counts are not expected to grow.
+- *Purani Filmon Ka Sangeet:* about 2,078 Radio Ceylon uploads on archive.org mention it, through December 2026. Each day's log has a numbered *Purani Filmon Ka Sangeet* part giving film (year), singers, title in both scripts, composer and lyricist.
+- Binaca Geetmala: one table of 738 entries (717 distinct title and film pairs), 1954–1980, every entry with film and year. Collected 2026-12-22 with `verimu catalog lists collect binaca`.
+
+**Decision (product owner, 2026-12-22)**
+- ***Bhoole Bisre Geet* is dropped** for day 1: it does not meet the 20-episode rule. *Jay Mala* and *Sadabahar Geet* are not added, for the same reason.
+- Day 1 therefore has **three lists**: Binaca Geetmala, *Purani Filmon Ka Sangeet* and *Chhaya Geet*.
+- *Purani Filmon Ka Sangeet* is built from **every broadcast found** on archive.org, not a sample.
+- *Chhaya Geet* is collected, and whether it stays is decided at the trial cut, once its match rate is known. Films are never added to its entries from the catalog or from hindigeetmala.net (rules 4 and 6).
+- **Expected effect, to be confirmed by the trial cut:** Binaca (1954–1980) and *Purani Filmon Ka Sangeet* (mostly 1930s–1950s) overlap little, so few songs will be on two lists, and popular status will rest mostly on view counts. Single-list songs go to the watch list. The two-list floor is kept as signed off; the trial cut shows its effect.
 
 **Sources found (2026-12-09)**
 - *Bhoole Bisre Geet:* [programme page](https://www.vividhbharti.org/vividh-bharti/program-bhoole-bisre-geet/), [episodes by tag](https://www.vividhbharti.org/tag/bhoole-bisre-geet/).
@@ -146,11 +161,11 @@ The trial uses the seeded catalog and the `video_url` links. It changes nothing 
 | B | Raise the floor to three lists | Keeps closer to 10 % where lists overlap heavily. |
 | C | No floor: strict top 10 % by list score, with all recordings tied at the boundary included | Closest to P-08; the share overshoots only by the tie. |
 
-**Decided (product owner, 2026-12-17): option A, two or more lists.** The cut is the same for every decade. With four day-1 lists, a song's list score is 0 to 4.
+**Decided (product owner, 2026-12-17): option A, two or more lists.** The cut is the same for every decade. With four day-1 lists, a song's list score is 0 to 4 (0 to 3 with the three lists kept on 2026-12-22).
 
 **Single-list watch list.** Songs on exactly one list are not popular by lists, but they are kept for later: the song, the list, and the entry's attributes as the list gives them (title, film, year, and any singers, rank or other details). Each segment run writes the list, and the report shows its size per decade and per list. As lists are added, these songs are checked again: a song a new list confirms becomes popular by the normal rule. Like all list data, the watch list is popularity only and never evidence for catalog values.
 
-The trial cut (Part 2) still runs once the four lists are collected, to show the popular share per decade before the segments are used.
+The trial cut (Part 2) still runs once the day-1 lists are collected (three from 2026-12-22), to show the popular share per decade before the segments are used.
 
 **What to look for.**
 - **The popular share per decade.** Under the combined rule it is no longer about 10 % by design: newer decades may have a large popular share from views. That is accepted, but the trial shows it before sign-off.
@@ -246,4 +261,4 @@ The quality report names the lists and the view snapshot used, shows per decade 
 - [x] Option 1 (§6a): linked uploads only for M1. Searched uploads count for no song; the bias is measured and disclosed. Options 2 and 3 not taken.
 - [x] Option 1 add-on: extend the search sample to 300 songs per decade, 1950s to 2010s (§6a).
 
-The focus-set and baseline draws (plan-m1.md, WP8) run once the four lists are collected, matched and the trial cut has been reviewed.
+The focus-set and baseline draws (plan-m1.md, WP8) run once the day-1 lists (three from 2026-12-22) are collected, matched and the trial cut has been reviewed.

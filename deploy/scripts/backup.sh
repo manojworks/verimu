@@ -10,6 +10,11 @@
 #   unplugged, its mount point is an empty folder on the server's own disk, and a copy there
 #   would protect nothing. The script then fails without copying.
 # - Second copies in a local folder are kept VERIMU_BACKUP_OFFSITE_KEEP_DAYS (365) days.
+# - On copy days, the folders in VERIMU_BACKUP_FILES (space-separated; default
+#   /var/lib/verimu/lists, the list collections, design §14.1) are copied too, to
+#   $VERIMU_BACKUP_OFFSITE/files/<folder name>/. Nothing is deleted there: collections are never
+#   changed or removed. A folder that does not exist yet is skipped; one that cannot be read
+#   fails the script (exit 4), so the missing copy is noticed.
 # Connection: libpq settings (PGHOST, PGUSER, ...); on the server, the postgres user by peer.
 set -euo pipefail
 
@@ -20,6 +25,7 @@ OFFSITE="${VERIMU_BACKUP_OFFSITE:-}"
 OFFSITE_DAY="${VERIMU_BACKUP_OFFSITE_DAY:-daily}"
 OFFSITE_MOUNT="${VERIMU_BACKUP_OFFSITE_MOUNT:-}"
 OFFSITE_KEEP_DAYS="${VERIMU_BACKUP_OFFSITE_KEEP_DAYS:-365}"
+FILES="${VERIMU_BACKUP_FILES-/var/lib/verimu/lists}"
 
 # Whether a path is the top of a mounted file system (works on Linux and macOS).
 is_mount_point() {
@@ -51,4 +57,16 @@ if [ "$OFFSITE_DAY" = daily ] || [ "$(date +%u)" = "$OFFSITE_DAY" ]; then
         find "$OFFSITE" -name 'verimu-catalog-*.dump' -mtime +"$OFFSITE_KEEP_DAYS" -delete
     fi
     echo "second copy: $OFFSITE/$(basename "$file")"
+    for src in $FILES; do
+        if [ ! -e "$src" ]; then
+            echo "files: $src does not exist yet; skipped"
+            continue
+        fi
+        if [ -d "$OFFSITE" ]; then mkdir -p "$OFFSITE/files"; fi
+        if ! rsync --archive "${src%/}" "$OFFSITE/files/"; then
+            echo "error: could not copy $src to $OFFSITE/files/ (can the backup user read it?)" >&2
+            exit 4
+        fi
+        echo "files: $src copied to $OFFSITE/files/$(basename "${src%/}")"
+    done
 fi

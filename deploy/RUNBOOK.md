@@ -104,9 +104,20 @@ Do these in one sitting, so no check is made on the trial after its export.
 
 ## 4. Popularity, focus set and baseline (slice 6)
 
+**List collections** live in `/var/lib/verimu/lists/<list>/<time>/` and never in the repository
+(product owner, 2026-12-22). Once, as `verimu` (no sudo: `verimu` owns `/var/lib/verimu`),
+create the folder and let the backup user (`postgres`) read it, so the nightly second copy
+includes it (`backup.sh`, `VERIMU_BACKUP_FILES`):
+```
+sudo -n -u verimu bash -c 'mkdir -p -m 750 /var/lib/verimu/lists && setfacl -m u:postgres:x /var/lib/verimu && setfacl -R -m u:postgres:rX /var/lib/verimu/lists && setfacl -R -d -m u:postgres:rX /var/lib/verimu/lists'
+```
+- Check: `sudo -n -u postgres ls /var/lib/verimu/lists` works, and the next backup log says
+  `files: /var/lib/verimu/lists copied`.
+
 | Step | Command | Check |
 |---|---|---|
-| Ingest the lists | `vc ingest lists <file>` (from `config/popularity_list_template.csv`) | per list: entries and bad rows; fix bad rows in the file and re-ingest |
+| Collect a list | `vc lists collect <list> --out /var/lib/verimu/lists` | entries, rows left out, with film and year; a new dated folder |
+| Ingest the lists | `vc ingest lists <file>` (a collection's `list.csv`, or a file made from `config/popularity_list_template.csv`) | per list: entries and bad rows; fix bad rows in the file and re-ingest |
 | Match | `vc lists match` | per list: matched, ambiguous, weak, unmatched |
 | Trial cut | `vc segment --trial --out reports/popularity-trial` | the product owner reviews the totals (design §14.1) and approves, with the date |
 | Segments | `vc segment` | popular and long-tail per decade; a rerun writes nothing |

@@ -374,12 +374,14 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
    - Until audits complete, provisionally accepted values cannot support Gold, so the Gold share will stay low at first.
    - Single-source core fields reach Gold only through human verification (FR-31), and much of the long-tail has a single source. The long-tail Gold share is therefore expected to stay low for a long time. This is intended and is reported honestly.
 
+   **P-10 stays at 400** (product owner, 2026-12-22).
+
    When the thresholds are revisited, the product owner should consider one or more of these options:
    - a smaller baseline;
    - coarser cohorts (for example, field × decade × popularity);
    - a smaller P-07;
    - a larger curator budget.
-2. **Popularity signal for P-08.** **Resolved** (product owner, 2026-12-14 and 2026-12-17): online view counts and curated lists, combined so that either signal makes a song popular, with a floor of two lists, as defined in §2 and [design.md](design.md) §14.1. Four radio lists are used on day 1. Still open: which further lists are added as access is gained (the product manager is negotiating it).
+2. **Popularity signal for P-08.** **Resolved** (product owner, 2026-12-14 and 2026-12-17): online view counts and curated lists, combined so that either signal makes a song popular, with a floor of two lists, as defined in §2 and [design.md](design.md) §14.1. Four radio lists were chosen for day 1; three remain after *Bhoole Bisre Geet* was dropped (product owner, 2026-12-22). Still open: which further lists are added as access is gained (the product manager is negotiating it).
 3. **Intent open question 3 (limited availability).** Deferred to the Increment 2 spec; it does not affect Increment 1.
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
 5. **Widening the focus set.** When should the focus set grow beyond P-11, and by which rules (more popular songs, more long-tail, or a whole decade)? Decided by the product owner once measured review times (FR-66) show spare capacity.

@@ -7,7 +7,7 @@ Verimu builds a trusted catalog of Hindi songs from noisy metadata. Increment 1 
 - `spec.md`: what (FR, NFR, AC and P IDs).
 - `design.md`: how (§ numbers).
 - `plan-m1.md`: the M1 work packages. **Current status: plan-m1.md §0.**
-- `d1-popularity-proposal.md`: popularity (D-1). Step 1 is signed off; step 2 is pending.
+- `d1-popularity-proposal.md`: popularity (D-1). Both steps are signed off; day 1 has three lists (2026-12-22).
 
 Requirement IDs in code, tests and commits refer to these files.
 
