@@ -111,8 +111,10 @@ includes it (`backup.sh`, `VERIMU_BACKUP_FILES`):
 ```
 sudo -n -u verimu bash -c 'mkdir -p -m 750 /var/lib/verimu/lists && setfacl -m u:postgres:x /var/lib/verimu && setfacl -R -m u:postgres:rX /var/lib/verimu/lists && setfacl -R -d -m u:postgres:rX /var/lib/verimu/lists'
 ```
-- Check: `sudo -n -u postgres ls /var/lib/verimu/lists` works, and the next backup log says
-  `files: /var/lib/verimu/lists copied`.
+- Check: `sudo -n -u verimu getfacl -p /var/lib/verimu/lists` shows `user:postgres:r-x` and
+  `default:user:postgres:r-x`, and the next backup log (`journalctl -u verimu-backup`) says
+  `files: /var/lib/verimu/lists copied`. (The admin user may switch to `verimu` without a
+  password, but not to `postgres`, so `sudo -n -u postgres` does not work here.)
 
 | Step | Command | Check |
 |---|---|---|
