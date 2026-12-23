@@ -38,7 +38,7 @@ Requirement IDs in code, tests and commits refer to these files.
    - the source DB and the lyrics files (lyrics files are master; the DB columns are a cross-check);
    - the source DB, lyrics files and audio tags (all unknown-lineage);
    - hindigeetmala.net and hindilyrics4u.com, which are one website. That site is an origin, never evidence.
-7. **Popularity data is popularity only.** View counts, search results and curated lists are never field-value candidates and never count toward *agree*.
+7. **Popularity data is popularity only.** View counts, search results and curated lists are never field-value candidates and never count toward *agree*. A list match may raise a song's place in the curator's queue; it never changes a value's status and is never evidence (product owner, 2026-12-23).
 8. **The focus set gates the queue.** Pipeline-created review items must affect at least one focus recording (FR-06). Curator-raised items may target any recording.
 9. **Honest reporting.** No figure for the whole catalog appears without the popular and long-tail split beside it (AC-10).
 10. **Reproducible.** Random draws use stored seeds. Iteration is sorted. Stages are idempotent: rerunning one on the same inputs creates nothing new.
