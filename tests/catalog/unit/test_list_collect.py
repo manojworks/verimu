@@ -180,6 +180,8 @@ TRACK_HYPHEN = ("Anjna (1948) \u2013 Geeta Dutt \u2013 dil ke geet gaaye.nge - D
 TRACK_TIGHT = ("Andaaz (1949) \u2013 Lata & Rafi \u2013yoo.n to aapas me.n \u2013 Naushad "
                "(Majrooh Sultanpuri) \u092f\u0942\u0901 \u2013 3:29")
 FILLER = "Instrumental Filler - Tune on Mandolin for the song from Aurat (1953)"
+FILLER_NAMED = ("Instrumentalm Filler - Noorie (1979) \u2013 Lata & Nitin Mukesh \u2013 aa jaa re "
+                "\u2013 Khayyam (Jan Nisar Akhtar) \u0906 \u091c\u093e \u2013 28:34")
 
 
 def pfks_pages(*episodes: dict) -> list:
@@ -212,8 +214,14 @@ def test_pfks_unreadable_tracks_are_reported_not_guessed():
     coll = C.parse_pfks(pfks_pages(episode("radio-ceylon-01-02-2023-x", TRACK, FILLER)))
     assert len(coll.entries) == 1
     assert coll.skipped == [{"episode": "radio-ceylon-01-02-2023-x", "track": 2,
-                             "text": FILLER, "reason": "not like 'Film (Year) \u2013 Singers "
-                                                       "\u2013 title \u2013 Composer'"}]
+                             "text": FILLER, "reason": "instrumental filler"}]
+
+
+def test_pfks_a_filler_that_names_its_film_is_not_a_play_of_the_song():
+    """Found on the real collection (2026-12-23): 9 fillers had been read as songs."""
+    coll = C.parse_pfks(pfks_pages(episode("radio-ceylon-01-02-2023-x", FILLER_NAMED, TRACK)))
+    assert [e["film"] for e in coll.entries] == ["Patita"]
+    assert [s["reason"] for s in coll.skipped] == ["instrumental filler"]
 
 
 def test_pfks_episodes_without_the_programme_are_counted():

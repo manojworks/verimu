@@ -202,7 +202,7 @@ def _parse_binaca_pages(pages: list[RawPage]) -> Collection:
 # --- Purani Filmon Ka Sangeet (Radio Ceylon, archive.org) ---------------------------------
 
 PFKS_LIST = "Purani Filmon Ka Sangeet"
-PFKS_COLLECTOR = "pfks_archive_org-1"
+PFKS_COLLECTOR = "pfks_archive_org-2"
 ARCHIVE_SEARCH = "https://archive.org/advancedsearch.php"
 ARCHIVE_METADATA = "https://archive.org/metadata/{id}/metadata"
 ARCHIVE_DETAILS = "https://archive.org/details/{id}"
@@ -223,6 +223,8 @@ _TIME = re.compile(rf"\s*(?:-{{2,}}|{_DASH})?\s*\d{{1,2}}:\d{{2}}\s*$")
 _COMPOSER = re.compile(r"\s*[\u2013\u2014-]\s*(?P<md>[^\u2013\u2014()-]+?)\s*"
                        r"(?:\((?P<lyricist>[^()]*)\))?\s*$")
 _DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_FILLER = re.compile(r"^\W*instrument", re.I)
+"""An instrumental filler names the song it plays the tune of, but is not a play of it."""
 _HEAD_TAIL = re.compile(r"^\s*[-\u2013\u2014:]?\s*(?:\[[^\]]*\])?")
 """After the heading: an optional dash and the heading again in Devanagari, in brackets."""
 _DATE_IN_ID = re.compile(r"(\d{2})-(\d{2})-(\d{4})")
@@ -283,6 +285,8 @@ def pfks_segment(text: str) -> str | None:
 def pfks_entry(text: str) -> tuple[dict[str, str] | None, str]:
     """One numbered track: `Film (Year) – Singers – title – Composer (Lyricist) <Devanagari
     title> – time`. Returns the fields, or None and the reason it cannot be read."""
+    if _FILLER.match(text):
+        return None, "instrumental filler"
     head = _HEAD.match(text)
     if not head:
         return None, "not like 'Film (Year) – Singers – title – Composer'"
