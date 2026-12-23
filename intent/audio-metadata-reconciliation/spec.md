@@ -8,7 +8,7 @@ This is a functional spec. It says what the system must do and how success is ch
 
 **Purpose.** Turn the existing noisy collection of Hindi song metadata into a catalog with these properties:
 - every field carries its source, derivation and confidence;
-- records are graded Gold, Silver or Bronze;
+- each song unit is graded golden or not golden (two stages: text, then audio; product owner, 2026-12-23);
 - quality is measured against a hand-verified sample.
 
 This catalog is the trusted base that Increment 2 (two-way matching) is built and evaluated on.
@@ -43,7 +43,7 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
   How complete or clean a record looks is never a selection criterion: choosing the cleanest records would make the error rates look better than the catalog really is. The focus set is chosen once the popularity segments exist (open question 2). Its rules, seed and members are recorded, so it can be reproduced. If the popular recordings alone exceed P-11, the product owner decides whether to raise P-11 or to take the highest-scoring ones.
 - **FR-06** **Effect of the focus set.**
   - **Review queue:** an item enters the queue (FR-40) only if it affects at least one focus recording. A person merge affects every recording that credits the person. Curators can still flag and correct any recording, in or outside the focus set.
-  - **Baseline and audits** draw only from focus recordings (FR-44, FR-60). An audit result applies only to the focus members of a cohort. A provisionally accepted value outside the focus set counts as unaudited, so it cannot support Gold (FR-50) or be labelled verified (FR-52).
+  - **Baseline and audits** draw only from focus recordings (FR-44, FR-60). An audit result applies only to the focus members of a cohort. A provisionally accepted value outside the focus set counts as unaudited, so it cannot make a song golden (FR-50) or be labelled verified (FR-52).
   - **Reporting** describes the focus set, and shows coverage for the whole collection (FR-64).
   - **Export** includes the whole collection, with each recording marked as in or outside the focus set (FR-53).
   - **Changes:** the product owner can enlarge the focus set. Every change is recorded with its date, rules and reason. Recordings are not removed from the focus set in this increment.
@@ -52,7 +52,9 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
 
 | Term | Meaning |
 |---|---|
-| **Recording (song)** | A specific sung performance as released, for example a particular film song. This is the unit the catalog grades. |
+| **Recording (song)** | A specific sung performance as released, for example a particular film song. Its text attributes, and later its audio, form the **song unit** that the catalog grades (§8). |
+| **Song unit** | One song's text attributes (P-01) and, in Increment 2, its audio recording. It is the unit of evaluation: a song unit is **golden** or **not golden** (FR-50) (product owner, 2026-12-23). |
+| **Absent** | A curator's verified finding that a song has no value for an attribute, for example no lyricist for an instrumental piece. It differs from **unknown**, which means the value could not be established (FR-11). |
 | **Work** (song) | The song itself, identified by its title and lyrics (product owner, 2026-12-14). Composer, singers and release year do not decide it, because songs are often re-recorded or re-orchestrated later. One work may have several recordings: happy and sad versions, male and female versions, remixes and covers. A traditional text (for example *Hanuman Chalisa*) is one work, whatever its tune. |
 | **Album** | The film, album or single on which a recording appeared. Each album has a type: *film soundtrack*, *non-film album* or *single*. Shown to users as "film/album". |
 | **Person** | A singer, composer/music director, lyricist or on-screen performer. Each person is identified once, with a canonical name and any number of aliases. |
@@ -65,7 +67,7 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
 | **Curator assertion** | A reviewer decision backed by the curator's own knowledge and a written justification, without a citable external reference. It is tagged as such and reported separately (FR-43, FR-62). |
 | **Provenance** | Where a value came from (snapshot reference), how it was derived (method and version), and when. |
 | **Confidence** | A number from 0 to 1 attached to a field value: the system's estimate that the value is correct. It is checked against audits (FR-63). |
-| **Core fields** | The fields a record must have right to reach Gold (P-01): title, film/album, release year, singers, music director/composer, lyricist. |
+| **Text attributes** | The attributes a song unit must have settled to be golden (P-01): title, release year, film/album, singers, music directors, lyricists, actors (on-screen performers), categories and lyrics (product owner, 2026-12-23). Called *core fields* before 2026-12-23. |
 | **Cohort** | The "group of records" from the intent: provisionally accepted field values that were accepted for the same reason. A cohort is defined by *field × agreeing-source combination × decade × popularity segment*. Audits are judged per cohort. |
 | **Popular / long-tail** | See below. |
 | **Focus set** | The recordings, about P-11 of them, on which curator review, audits, the baseline and quality figures concentrate in this increment (FR-05). Recordings outside it are still processed, graded and exported (FR-04). |
@@ -137,7 +139,7 @@ Entities:
 **Person fields:** kind (*individual* or *group*), canonical name (in Devanagari and in Roman), aliases (each tagged with its script, Devanagari, Roman or Hinglish, and its source), roles, and, for a group, links to its member persons.
 
 **Field definitions**
-- **Title.** The core field is satisfied by one form, Devanagari or Roman, that meets the status needed for the grade. The other script form is optional. A form produced by the pipeline (for example by transliteration, FR-21) stays **proposed** until a human verifies it, and its status never affects the record's grade.
+- **Title.** The title is satisfied by one form, Devanagari or Roman, that meets the status needed for the grade. The other script form is optional. A form produced by the pipeline (for example by transliteration, FR-21) stays **proposed** until a human verifies it, and its status never affects the record's grade.
 - **Release year.** The year of first commercial release of the film or album on which the recording first appeared. It is not the recording date, the film's censor or shooting date, or the year of any re-release or compilation.
 - **Music director/composer.** The credit names the person or group as credited on the original release. A duo or group that is credited as one name (for example Shankar–Jaikishan or Laxmikant–Pyarelal) is a single Person of kind *group*, with member links. It is not split into its members. Group merges and member links follow the person-merge rules (FR-23).
 - **Language.** Informational only. Every record in the collection is in scope whatever its language. Language is never used to include or exclude records, and it does not affect grading, review routing or reporting.
@@ -158,10 +160,12 @@ Entities:
   - **verified**: confirmed by a human with evidence;
   - **disputed**: there is a conflict, or an audit or check found it wrong;
   - **unknown**: a deliberate abstention when no value can be supported.
+
+  A value may be **absent**: a curator has verified, with evidence, that the song has no value for that attribute. An absent value has status **verified**. Only a curator sets it; the pipeline never turns a missing source value into absent (it stays unknown) (product owner, 2026-12-23).
 - **FR-12** History is append-only. A change creates a new field value version. The old version and the reason for the change stay retrievable.
 - **FR-13** Merges of duplicate recordings, albums or people are reversible. Undoing a merge restores the prior records and their field histories.
 - **FR-14** Original source spellings are always kept as aliases or source values, even when a canonical form is chosen.
-- **FR-15** Both lyrics fields (Roman and Devanagari) and the on-screen performers credit are optional. A record is never downgraded for lacking them. When they are present, they follow the same provenance, status and review rules as any other field. A lyrics check that is *not checkable* (FR-32) does not lower the grade either (FR-50).
+- **FR-15** Every text attribute except the title may legitimately not exist for a song: an instrumental piece has no singers, lyricist or lyrics; a non-film song has no actors. A song is never held back for lacking an attribute it does not have, once a curator has marked it **absent** (FR-11, FR-43). The title always exists. Title and lyrics are each satisfied by **one script**, Roman or Devanagari; the other script is welcome but never required (product owner, 2026-12-23). A lyrics check that is *not checkable* (FR-32) does not hold a song back (FR-50). *(Until 2026-12-23: lyrics and on-screen performers were optional and never counted.)*
 
 ## 6. Functional requirements: pipeline
 
@@ -186,10 +190,9 @@ Entities:
 - **FR-31** Routing by class:
   - **Agree**, with confidence at or above P-04: set to **provisionally accepted**.
   - **Conflict**: set to **disputed**; always goes to review.
-  - **Single-source**: stays **proposed**. A single-source value is never provisionally accepted, whatever its confidence. A single-source core field can reach the Gold condition only through human verification. Single-source values go to review as follows:
-    - a value with confidence below P-04, or a core field of a long-tail record: normal review routing;
-    - a core field of a popular record with confidence at or above P-04: queued in band 5 of FR-48.
-  - **Missing**, core field: set to **unknown** and listed in the coverage report.
+  - **Single-source**: stays **proposed**. A single-source value is never provisionally accepted, whatever its confidence. A single-source text attribute can make a song golden only through human verification. Single-source values go to review as follows:
+    - every single-source text attribute of a focus song is reviewed in song review (FR-41), whatever its confidence (2026-12-23; until then, popular records at or above P-04 went to band 5).
+  - **Missing**: set to **unknown** and listed in the coverage report. Only a curator can turn it into **absent** (FR-11).
 
 ### Lyrics checks
 - **FR-32** For each recording that has lyrics, the pipeline checks that the lyrics belong to that recording. The check runs on each lyrics field that is present, Roman and Devanagari.
@@ -214,7 +217,7 @@ Entities:
 ### Review queue
 - **FR-40** These items enter the review queue:
   - all **disputed** values (conflicts, failed lyrics checks, audit failures);
-  - **proposed** values that meet the review rule in FR-31, including every single-source core field;
+  - **proposed** values that meet the review rule in FR-31, including every single-source text attribute;
   - every person merge;
   - recording and album merges below P-05;
   - baseline-sample items (FR-60);
@@ -222,12 +225,14 @@ Entities:
   - every value in a cohort returned to full review (FR-45).
 
   Only items that affect at least one focus recording enter the queue (FR-06).
-- **FR-41** Within each priority band of FR-48, items are ordered:
-  1. core fields before other fields;
-  2. by the number of records the decision affects (a person merge affects every credit);
-  3. long-tail before popular, because long-tail records have fewer sources to fall back on.
+- **FR-41** **Song review and ranking** (product owner, 2026-12-23). Open questions on a song's text attributes are reviewed **one song at a time**: the curator opens a song that is not golden and settles its open attributes together, with one citation able to support several of them. Songs are presented in order of a **priority score**:
+  - **readiness** (0 to 1): how many of the song's text attributes are settled, and how firmly. Each attribute counts by its state: verified or absent; matched to a curator-confirmed person; matched to a pipeline-proposed person; agreeing with a curated list entry; present but unchecked; missing, unknown or disputed (zero). A disputed attribute is also flagged on the song;
+  - **popularity** (0 to 1): from online views, and from curated lists;
+  - **audio** (0 or 1): whether an audio recording is linked to the song.
 
-  Curators can filter by field, decade, person, album and item type.
+  The score is P-12 weights applied to these three parts. About P-13 of the songs presented are long-tail songs, so the long tail is not left behind. The score only orders curator work: it is never shown to consumers as a measure of trust (FR-52). A curated-list match may raise a song's place; it never changes a value's status (rule 7). Ties are broken by recording id, and every ranking run records its parameter set.
+
+  Other item kinds (person merges, baseline, audits, other checks) keep the order of FR-48. Curators can filter by field, decade, person, album and item type.
 - **FR-42** For each item, the reviewer sees:
   - all candidate values side by side, in their original scripts;
   - each candidate's source, with its tier and snapshot reference;
@@ -239,11 +244,14 @@ Entities:
   - **enter** a corrected value;
   - **reject** all candidates (the field becomes unknown);
   - **mark unknown**;
+  - **mark absent**: this song does not have this attribute (not for the title) (product owner, 2026-12-23);
   - **confirm or split** a merge.
 
   Every action except *mark unknown* requires evidence of one of two kinds:
   - a **citation**: a source record, an external reference (for example film credits, a record sleeve or a published URL);
   - a **curator assertion**: the curator's own knowledge, with a written justification.
+
+  *Mark absent* needs evidence like any other action; a written justification is enough, including for release year and film/album (product owner, 2026-12-23).
 
   A value verified on an assertion is tagged *curator assertion*. It is always included in second review (FR-46) once second review is active; until then it is flagged *pending second review*. The time spent on each item is logged.
 
@@ -266,33 +274,32 @@ Entities:
 
 ### Curator capacity
 - **FR-48** The product owner sets a weekly curator budget in person-hours (current value: **4 person-hours per week**). Review work is drawn from these priority bands, in order:
-  1. conflicts on core fields;
+  1. song review (FR-41), which takes in conflicts and single-source values of text attributes (product owner, 2026-12-23);
   2. person merges;
   3. the baseline sample (FR-60), which must be complete before any "after cleanup" figure is reported. Because the baseline is verified against a frozen snapshot, cleanup in bands 1 and 2 can go ahead before it is complete;
   4. audit samples;
-  5. all other queue items, including single-source core fields of popular records (FR-31).
+  5. all other queue items (upload checks, record merges below P-05, external and audio links).
 
-  The system estimates the time each band needs from logged review times (FR-43). It reports the projected number of weeks to clear each band. It flags any cohort whose values are provisionally accepted but not yet audited; such values cannot support a Gold grade (FR-50).
+  The system estimates the time each band needs from logged review times (FR-43). It reports the projected number of weeks to clear each band. It flags any cohort whose values are provisionally accepted but not yet audited; such values cannot make a song golden (FR-50).
 
 ## 8. Functional requirements: grading, abstention and export
 
-- **FR-50** Each record is graded after every pipeline run and every review decision.
-  - **Gold**, when all of these hold:
-    - every core field is **verified**, or is **provisionally accepted** in a cohort that has passed its latest audit (for title, one script form suffices; see field definitions in §5);
-    - no field is **disputed**;
-    - no core field is **unknown**;
-    - no lyrics field present has failed its checks (FR-32, FR-36), unless a human has since verified it. A *not checkable* result does not block Gold: the field is shown as *unchecked lyrics* and the reason is recorded;
-    - every credited person is a confirmed person entity.
-  - **Silver**, when all of these hold:
-    - no core field is **disputed**;
-    - at most P-03 core fields are **unknown** or **proposed**;
-    - every other core field meets the Gold condition.
-  - **Bronze**: every other record.
+- **FR-50** **Golden or not golden** (product owner, 2026-12-23). Each song unit is graded after every pipeline run and every review decision. There are two buckets, golden and not golden; they replace Gold, Silver and Bronze. A song becomes golden in two stages:
+  - **Stage 1, text golden (Increment 1)**, when all of these hold:
+    - the title is verified in at least one script, or provisionally accepted in a cohort that passed its latest audit;
+    - every other text attribute (P-01) is verified, absent, or provisionally accepted in a cohort that passed its latest audit; for lyrics, one script suffices;
+    - no attribute is **disputed** or **unknown**;
+    - every credited person is a confirmed person entity;
+    - no lyrics field present has failed its checks (FR-32, FR-36), unless a human has since verified it. A *not checkable* result does not block it.
+  - **Stage 2, golden (Increment 2)**: text golden, plus a verified link to the song's audio recording. Stage 2 is defined here and built in Increment 2.
+  - **Not golden**: every other song, with the reasons it is not golden and its priority score (FR-41).
+
+  A song can lose golden status, for example when new data contradicts a value (FR-47) or an audit fails (FR-45). Every change of bucket is kept in the history.
 
   Each record's grade is stored with the reasons for it, that is, which fields keep it from the next grade up.
 - **FR-51** Each field carries its own status and confidence, independently of the record's grade.
-- **FR-52** No consumer of the catalog sees a value labelled verified unless its status is **verified**, or **provisionally accepted** in a cohort that passed audit. **Unknown** is a valid, visible outcome and is never filled with a guess.
-- **FR-53** The whole catalog is exported (FR-04) with, for each record, whether it is in the focus set, its grade and reasons, and for each field: value, status, confidence, sources and provenance. Exports are versioned and can be reproduced from the stored history.
+- **FR-52** No consumer of the catalog sees a value labelled verified unless its status is **verified**, or **provisionally accepted** in a cohort that passed audit. **Unknown** is a valid, visible outcome and is never filled with a guess. An **absent** value is exported as an explicit, verified "none", never as an empty value that could be read as unknown (product owner, 2026-12-23).
+- **FR-53** The whole catalog is exported (FR-04) with, for each record, whether it is in the focus set, whether it is golden and why not, and for each field: value, status, confidence, sources and provenance. Exports are versioned and can be reproduced from the stored history.
 
 ## 9. Quality measurement and reporting
 
@@ -300,13 +307,13 @@ Entities:
   - Cleanup can go ahead while the baseline is being verified, because the baseline refers to the snapshot, not the live catalog.
   - This sample is the reference for error rates. It is kept apart from the review queue and is not used to tune the pipeline.
   - **Known limitation:** while there is one curator (§3), the same person verifies the baseline and does the cleanup, so the two measures are not independent. The report states this.
-- **FR-61** **Per-field error rate, before and after.** For each core field, the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
-- **FR-62** **Gold share and effort.** The report shows the count and share of records at Gold, Silver and Bronze, and the review time per correction (median and 90th percentile) by item type. It also shows the count and share of verified values that rest on a curator assertion rather than a citation (FR-43).
+- **FR-61** **Per-field error rate, before and after.** For each of the six fields the baseline measures (title, film/album, release year, singers, music directors, lyricists; unchanged by the decision of 2026-12-23, see open question 9), the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
+- **FR-62** **Golden share and effort.** The report shows the count and share of golden and text-golden songs, popular and long-tail separately (product owner, 2026-12-23), and the review time per correction (median and 90th percentile) by item type. It also shows the count and share of verified values that rest on a curator assertion rather than a citation (FR-43).
 - **FR-63** **Calibration.** Confidence values are grouped into bands (proposed: 0.5–0.7, 0.7–0.9, 0.9–0.97, ≥ 0.97). For each band the report shows the claimed confidence next to the accuracy observed in audits and reference samples.
 - **FR-64** **Segmentation and coverage.**
   - Every figure in FR-61 to FR-63 is reported separately for popular and long-tail.
   - No overall figure appears without the segmented figures beside it.
-  - The report shows the record count and Gold share per decade (1950s onward), so that uneven coverage is visible.
+  - The report shows the song count and golden share per decade (1950s onward), so that uneven coverage is visible.
   - Error rates, calibration and audit figures (FR-61 to FR-63, FR-65) describe the focus set, and the report says so. Record counts and grade shares are shown for the focus set and for the whole collection side by side (FR-06).
 - **FR-65** **Audit and reviewer health.** The report lists cohorts audited, cohorts returned to full review, cohorts awaiting audit, and reviewer agreement rates. While FR-46 is suspended, it shows the share of decisions that are *single-reviewer*, and agreement rates as *not yet available*.
 - **FR-66** **Curator capacity.** The report shows hours used against the weekly budget, the backlog in each priority band of FR-48, and the projected weeks to clear each band.
@@ -317,17 +324,19 @@ These answer intent open question 2 provisionally. **The product owner has decid
 
 | ID | Parameter | Current value |
 |---|---|---|
-| P-01 | Core fields | title, film/album, release year, singers, music director/composer, lyricist |
+| P-01 | Text attributes | title (always; one script suffices), release year, film/album, singers, music directors, lyricists, actors, categories, lyrics (one script suffices) (product owner, 2026-12-23) |
 | P-02 | Minimum independent agreeing sources for *agree* | 2 |
-| P-03 | Core fields allowed to be unknown or proposed for Silver | 1 |
+| P-03 | *Retired 2026-12-23*: there is no Silver bucket. Kept in earlier parameter sets. | — |
 | P-04 | Confidence for provisional acceptance; below it, review | 0.90 |
 | P-05 | Confidence for provisionally applying a recording or album merge | 0.97 |
 | P-06 | Cohort audit error threshold that triggers full review | 2 % observed error in an audit round |
 | P-07 | Minimum audit sample per cohort per round | 30 values |
-| P-08 | Popular / long-tail cut | popular if at least 1,000,000 online views (dated snapshot), or on at least two curated lists (day 1: *Bhoole Bisre Geet*, *Chhaya Geet*, *Purani Filmon Ka Sangeet*, Binaca Geetmala 1954–1980; more as access is gained); neither = long-tail (product owner, 2026-12-17) |
+| P-08 | Popular / long-tail cut | popular if at least 1,000,000 online views (dated snapshot), or on at least two curated lists (day 1: *Purani Filmon Ka Sangeet* and Binaca Geetmala 1954–1980; *Bhoole Bisre Geet* dropped 2026-12-22, *Chhaya Geet* deferred 2026-12-23; more as access is gained); neither = long-tail (product owner, 2026-12-17) |
 | P-09 | Share of reviewer decisions second-reviewed | 10 % |
 | P-10 | Baseline reference sample size | 400 records (200 popular, 200 long-tail) |
 | P-11 | Focus set size (FR-05) | about 10,000 recordings |
+| P-12 | Priority score weights (FR-41): readiness, popularity, audio | 0.5, 0.3, 0.2; to be tuned after 4–6 weeks of curator work (product owner, 2026-12-23) |
+| P-13 | Share of songs presented for review that are long-tail (FR-41) | about 20 %; revisit if the long tail stays too long (product owner, 2026-12-23) |
 | — | Weekly curator budget (FR-48) | 4 person-hours |
 
 ## 11. Non-functional requirements
@@ -348,16 +357,16 @@ These answer intent open question 2 provisionally. **The product owner has decid
 
 | ID | Criterion | Traces to (intent) |
 |---|---|---|
-| AC-01 | The baseline error rate for each core field is measured on the P-10 sample and reported separately for popular and long-tail. | Success: error rate before |
+| AC-01 | The baseline error rate for each of the six baseline fields is measured on the P-10 sample and reported separately for popular and long-tail. | Success: error rate before |
 | AC-02 | The after-cleanup error rate is measured on a fresh sample drawn the same way and reported beside AC-01. | Success: error rate after |
-| AC-03 | The report shows Gold/Silver/Bronze counts and shares, and review time per correction (median, p90). | Success: share at Gold, review time |
+| AC-03 | The report shows golden and text-golden counts and shares, popular and long-tail separately, and review time per correction (median, p90). | Success: share at Gold, review time |
 | AC-04 | In every confidence band with at least 30 audited values, observed accuracy is at least the band's lower bound. | Success: confidence is honest |
 | AC-05 | A query of the history finds zero values with a conflict between independent sources that reached **provisionally accepted** or **verified** without a recorded human decision. | Outcome: conflicts always reviewed |
 | AC-06 | 100 % of field values in an export carry snapshot reference, method and version, timestamp, confidence and status. | Constraint: auditability |
 | AC-07 | A test cohort seeded with errors above P-06 returns to full review, and the affected records' grades drop. | Outcome: audit fallback |
-| AC-08 | No exported value is labelled verified without evidence. Records with unresolvable core fields show **unknown**, not a guess. | Constraint: no silent guessing |
+| AC-08 | No exported value is labelled verified without evidence. Records with unresolvable attributes show **unknown**, not a guess, and **absent** values are verified curator findings with evidence. | Constraint: no silent guessing |
 | AC-09 | No person merge exists without a reviewer decision, and pipeline reruns leave every human decision unchanged. | Constraint: human verification of names and credits |
-| AC-10 | The quality report has no overall accuracy figure without the popular/long-tail split, and it includes record count and Gold share per decade. | Constraint: honest quality reporting; scope: uneven coverage visible |
+| AC-10 | The quality report has no overall accuracy figure without the popular/long-tail split, and it includes song count and golden share per decade. | Constraint: honest quality reporting; scope: uneven coverage visible |
 | AC-11 | The catalog export (FR-53) can be read by a consumer with grades, statuses and provenance intact. | Hand-off to Increment 2 |
 | AC-12 | The capacity report's hours match the logged review time. Queue work is drawn in the band order of FR-48. | Curator capacity (§13) |
 | AC-13 | The focus set can be rebuilt from its recorded rules and seed. No queue item affects only recordings outside the focus set, except curator-raised items. Every recording of the collection appears in the export. | Scope: whole collection processed; curator effort focused |
@@ -371,8 +380,8 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
 1. **Curator capacity versus parameters.** With 4 person-hours a week, the current parameters imply a long timeline. Rough estimates, to be replaced by measured review times (FR-66):
    - The baseline sample alone (P-10: 400 records × 6 core fields, at about 4–5 minutes per record) needs about 30 hours, roughly **8 weeks** of all curator time.
    - The cohort definition (field × source combination × decade × popularity) could produce 100 or more cohorts. At P-07 = 30 values each, one audit round is about **3,000 items**.
-   - Until audits complete, provisionally accepted values cannot support Gold, so the Gold share will stay low at first.
-   - Single-source core fields reach Gold only through human verification (FR-31), and much of the long-tail has a single source. The long-tail Gold share is therefore expected to stay low for a long time. This is intended and is reported honestly.
+   - Until audits complete, provisionally accepted values cannot make a song golden, so the golden share will stay low at first.
+   - Single-source attributes make a song golden only through human verification (FR-31), and much of the long-tail has a single source. The long-tail golden share is therefore expected to stay low for a long time. This is intended and is reported honestly.
 
    **P-10 stays at 400** (product owner, 2026-12-22).
 
@@ -381,8 +390,11 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
    - coarser cohorts (for example, field × decade × popularity);
    - a smaller P-07;
    - a larger curator budget.
-2. **Popularity signal for P-08.** **Resolved** (product owner, 2026-12-14 and 2026-12-17): online view counts and curated lists, combined so that either signal makes a song popular, with a floor of two lists, as defined in §2 and [design.md](design.md) §14.1. Four radio lists were chosen for day 1; three remain after *Bhoole Bisre Geet* was dropped (product owner, 2026-12-22). Still open: which further lists are added as access is gained (the product manager is negotiating it).
+2. **Popularity signal for P-08.** **Resolved** (product owner, 2026-12-14 and 2026-12-17): online view counts and curated lists, combined so that either signal makes a song popular, with a floor of two lists, as defined in §2 and [design.md](design.md) §14.1. Four radio lists were chosen for day 1; three remain after *Bhoole Bisre Geet* was dropped (product owner, 2026-12-22). *Chhaya Geet* is deferred until list matching works on titles alone (product owner, 2026-12-23). Still open: which further lists are added as access is gained (the product manager is negotiating it).
 3. **Intent open question 3 (limited availability).** Deferred to the Increment 2 spec; it does not affect Increment 1.
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
 5. **Widening the focus set.** When should the focus set grow beyond P-11, and by which rules (more popular songs, more long-tail, or a whole decade)? Decided by the product owner once measured review times (FR-66) show spare capacity.
 6. **Second curator.** When is a second curator added? Until then, second review and adjudication are suspended (§3, FR-46), and the baseline and the cleanup are done by the same person (FR-60).
+7. **Audio in the priority score (FR-41).** Which songs have audio is known only once the audio files are inventoried and linked (M4). Until then the audio part of the score is zero for every song. Should the audio inventory and linking be brought forward, and should songs with audio be added to the focus set (FR-05)?
+8. **Readiness weights.** The weight of each attribute state in readiness (FR-41) is set in design §13 as a starting proposal, and confirmed or tuned with P-12.
+9. **Baseline fields.** The baseline (P-10, FR-60, FR-61) measures the six fields it was sized for. Should it also measure actors, categories and lyrics? That would lengthen each baseline record, now estimated at 4–5 minutes.

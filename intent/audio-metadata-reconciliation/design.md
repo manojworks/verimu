@@ -82,7 +82,7 @@ The vocal separation and ASR steps of the audio stage run on a separate **audio 
 | Scorer | Field confidence and calibration | §10 |
 | Curator web app | Review queue, item screen, evidence capture, time logging, accounts, song page and search | §11 |
 | Audit engine | Cohorts, risk-weighted blind sampling, threshold handling | §12 |
-| Grader | Gold/Silver/Bronze with stored reasons | §13 |
+| Grader | golden or not golden, with stored reasons and the priority score | §13 |
 | Reporter | Quality report from SQL views | §14 |
 | Exporter | Versioned catalog export | §15 |
 
@@ -220,7 +220,9 @@ Related tables:
 - A change inserts a new row with `supersedes_id` pointing to the old one.
 - The **current** value of an attribute is the row that nothing supersedes, exposed as the view `field_value_current`.
 
-**Title.** Title is stored as two attributes, `title_devanagari` and `title_roman`. The grader treats the core field as met if either one meets the required status (spec §5). Values produced by transliteration carry `method = transliteration`, stay *proposed* until a curator verifies them, and are ignored by the grader.
+**Absent values (product owner, 2026-12-23).** A curator's *mark absent* decision inserts a `field_value` with `status = verified`, `value = {"absent": true}`, `method = curator_absent` and the decision's id. It is the current value like any other, and a later pipeline value never supersedes it (FR-47): a contradicting source value raises a review item. The pipeline never writes an absent value.
+
+**Title.** Title is stored as two attributes, `title_devanagari` and `title_roman`. The grader treats the title as met if either one meets the required status (spec §5). Lyrics are treated the same way: one script suffices (product owner, 2026-12-23). Values produced by transliteration carry `method = transliteration`, stay *proposed* until a curator verifies them, and are ignored by the grader.
 
 ### 5.3 Merges and undo
 - `merge_event(id, entity_type, kind, survivor_id, merged_ids, confidence, evidence, run_id or decision_id, created_at)` records a merge. `kind` is merge, unmerge or split.
@@ -427,7 +429,7 @@ Audio that matches nothing is listed in the coverage report as *unlinked audio*.
 For each lyrics field present (Roman, Devanagari):
 - **Audio check.** If the recording has an *eligible* audio link (§9.4), compare the transcript with the lyrics. Pass if the windowed overlap is at or above the threshold. Fail if it is below a lower threshold. In between, the result is *not checkable*.
 - **Text check (otherwise).** Check that the title words appear in the lyrics (the opening line or refrain usually contains them), and compare with other lyrics sources for the same recording in either script.
-- **Outcome.** Store the result and its evidence in `field_value_check`. A *fail* sets the lyrics value to disputed and creates a `lyrics_check` review item in band 5, or band 1 if the record is otherwise Gold-eligible.
+- **Outcome.** Store the result and its evidence in `field_value_check`. A *fail* sets the lyrics value to disputed and creates a `lyrics_check` review item; it becomes part of the song's band-1 song review when the song is in the focus set, otherwise band 5.
 
 ### 9.4 Circularity guard
 An audio link is **eligible** for the lyrics check only if one of these holds:
@@ -484,20 +486,13 @@ All open items sit in `review_item` with a band (FR-48) assigned when the item i
 
 | Band | Contents |
 |---|---|
-| 1 | Conflicts on core fields; cohort rechecks of core fields |
+| 1 | Song review (spec FR-41): one item per focus song that is not golden, covering all its open text attributes, conflicts included (product owner, 2026-12-23) |
 | 2 | Person merges, including group member links |
 | 3 | Baseline sample (FR-60) |
 | 4 | Audit samples |
-| 5 | Everything else: single-source items, record merges below P-05, external links, audio links, lyrics checks, non-core fields |
+| 5 | Everything else: upload checks, record merges below P-05, external links, audio links |
 
-**Next item.** One SQL query picks the next item, ordered by:
-1. band;
-2. core field before other fields;
-3. records affected, descending;
-4. long-tail before popular;
-5. age.
-
-This is spec FR-41 within FR-48. The curator can also filter by field, decade, person, album and item kind.
+**Next item.** One SQL query picks the next item, ordered by band. Within band 1, songs are ordered by their latest priority score (§13), highest first, with about P-13 of picks taken from long-tail songs: after every four popular picks, the highest-scoring long-tail song comes next. Ties go to the lower recording id. Within other bands: records affected, descending; long-tail before popular; age (product owner, 2026-12-23). Before 2026-12-23, band 1 held per-field conflicts and was ordered core field first, then records affected. The curator can also filter by field, decade, person, album and item kind.
 
 **Working on one kind (product owner, 2026-12-17).** After a decision or a skip, Next stays with the kind of item the curator was working on, within any other filters they chose, so a curator doing upload checks gets the next upload check. When none of that kind are left, the home page says so. The home page lists each kind with its open count and a Start button, and every item shows how many of its kind are left.
 
@@ -506,6 +501,9 @@ This is spec FR-41 within FR-48. The curator can also filter by field, decade, p
 **Projection (FR-48, FR-66).** For each band, the median `seconds_spent` of past decisions of the same kind (or a seed estimate before there is data) is multiplied by the open count. That total is divided by the weekly budget to give projected weeks. Cohorts with provisionally accepted values that have no audit yet are listed.
 
 ### 11.2 Item screen
+
+**Song screen (product owner, 2026-12-23).** A band-1 item opens one song with every text attribute on one page, settled ones collapsed. Each open attribute offers accept, enter, reject, mark unknown and *mark absent* (not for the title). One citation can be applied to several attributes at once, as on the baseline screen (slice 6b). The screen shows why the song is not golden (the grader's reasons), its priority score and the score's three parts, and flags disputed attributes. Time is logged per song and split evenly across the decisions made.
+
 One screen per item, with no other tools needed (NFR-05):
 - the candidate values side by side, in their original scripts (with the operating system's Devanagari fonts, §11.4a);
 - each candidate's source, tier and snapshot reference, and a link to the source record JSON;
@@ -643,24 +641,46 @@ A cohort *passes* a round when its error rate is at or below P-06. The grader re
 **Second review (FR-46)** uses the same sampling code with the decisions table as its population. It is disabled while there is one curator (§11.5).
 
 ## 13. Grader
-Covers FR-50, FR-51 and FR-52.
+Covers FR-41 (priority score), FR-50, FR-51 and FR-52. Rewritten for the song unit (product owner, 2026-12-23).
 
-**Inputs.** The grader is a pure function of a recording's current field values, its credited persons' confirmation state, and the latest audit state of the cohorts involved. Recordings outside the focus set are graded by the same function; their provisionally accepted values have no cohort, so they reach Gold only through human verification. A person counts as **confirmed** when a curator decision has verified its canonical name in at least one script, or confirmed a merge into it.
+**Inputs.** The grader is a pure function of a song's current field values, its credited persons' confirmation state, the latest audit state of the cohorts involved and, for the priority score, the latest popularity row and audio link. Songs outside the focus set are graded by the same function; their provisionally accepted values have no cohort, so they become golden only through human verification. A person counts as **confirmed** when a curator decision has verified its canonical name in at least one script, or confirmed a merge into it.
 
-**Rules.** The function applies spec FR-50 literally:
-- title is satisfied by either script form;
-- a *not checkable* lyrics result never blocks Gold and is shown as *unchecked lyrics*;
-- a provisionally accepted value counts only if its cohort's latest round passed.
+**Bucket.** The function applies spec FR-50:
+- an attribute is **settled** when its current value is verified (including absent) or provisionally accepted in a cohort whose latest round passed;
+- title and lyrics are settled by either script form;
+- a *not checkable* lyrics result never holds a song back; it is shown as *unchecked lyrics*;
+- **text golden** when every text attribute (P-01) is settled, none is disputed or unknown, and every credited person is confirmed;
+- **golden** when text golden and the audio link is verified (Increment 2);
+- otherwise **not golden**.
 
-**Reasons.** The output is the grade plus `reasons`: a list of the specific values that keep the record from the next grade up, each with field, status and cause.
+**Reasons.** The output is the bucket plus `reasons`: each attribute that keeps the song from golden, with its status and cause, and each unconfirmed person.
+
+**Priority score (FR-41).** For a song that is not golden:
+- **readiness** = the mean, over the song's text attributes, of the weight of each attribute's state. Starting weights, to be tuned with P-12 (spec open question 8):
+
+  | State | Weight |
+  |---|---|
+  | settled (verified, absent, or provisionally accepted in a passed cohort) | 1.0 |
+  | names matched to curator-confirmed persons only | 0.75 |
+  | names matched to pipeline-proposed persons | 0.5 |
+  | agrees with a matched curated-list entry (title, film or year only; rule 7: ranking only) | 0.5 |
+  | present, unchecked | 0.25 |
+  | missing, unknown or disputed | 0 |
+
+  An attribute takes the highest weight that applies.
+- **popularity** = the larger of log10(total views) ÷ 7, capped at 1, and 0.5 for each curated list the song is on, capped at 1;
+- **audio** = 1 if an audio recording is linked to the song, else 0 (0 for every song until the audio inventory exists, spec open question 7);
+- **score** = P-12 weights × (readiness, popularity, audio). Starting weights 0.5, 0.3, 0.2.
+
+The score orders curator work only. It is stored with the grade row and its parameter set, and it never reaches the export's trust labels.
 
 **When it runs.** Grading runs:
-- incrementally, for the affected records, after every decision;
+- incrementally, for the affected songs, after every decision;
 - in full, at the end of every pipeline run.
 
-Every grade change appends a row to `grade`.
+Every change of bucket appends a row to `grade`. A song that leaves golden appends a row too.
 
-**Consumers (FR-52).** The export and the report get values only through a view that applies the FR-52 label rule. A value is labelled verified only if its status is verified, or provisionally accepted in a passed cohort. Unknown values are exported as explicit `null` with `status = unknown`.
+**Consumers (FR-52).** The export and the report get values only through a view that applies the FR-52 label rule. A value is labelled verified only if its status is verified, or provisionally accepted in a passed cohort. Unknown values are exported as explicit `null` with `status = unknown`; absent values as `{"absent": true}` with `status = verified`.
 
 ## 14. Quality reporting
 Covers FR-60 to FR-66 and AC-01 to AC-04, AC-10 and AC-12.
@@ -738,7 +758,7 @@ Rules for the set of lists:
 - Each kind of list has its own slant: anthologies favour the best-known hits of each era, and radio lists favour what was broadcast most. The report shows each song's count from each kind separately as well as the total.
 - The product owner approves the final set of lists.
 
-**Lists for day 1 (product owner, 2026-12-17; changed 2026-12-22).** Three radio lists. *Bhoole Bisre Geet* was dropped on 2026-12-22: only 3 episode pages were found, below the 20-episode rule (d1-popularity-proposal.md §5).
+**Lists for day 1 (product owner, 2026-12-17; changed 2026-12-22 and 2026-12-23).** Two radio lists in use: *Purani Filmon Ka Sangeet* and Binaca Geetmala. *Chhaya Geet* is deferred until list matching works on titles alone (product owner, 2026-12-23). *Bhoole Bisre Geet* was dropped on 2026-12-22: only 3 episode pages were found, below the 20-episode rule (d1-popularity-proposal.md §5).
 - *Chhaya Geet* (Vividh Bharati), built from episode pages. Its entries give the title only, with no film, so most match as ambiguous or weak; whether it stays is decided at the trial cut;
 - *Purani Filmon Ka Sangeet* (Radio Ceylon), built from track logs;
 - **Binaca Geetmala** year-end countdowns, 1954–1980, from the Sunil's Lists compilation (sunilslists.com). That compilation follows Ameen Sayani's *Geetmala Ki Chhaon Mein* series for Saregama, and its author left out a few countdown songs. It counts as the Geetmala list, not as an extra one. A song that charted in two years counts once. Only title, film and year are used; its credits are never evidence. Like every list, a Binaca match may raise a song's place in the curator's queue, as an instrument to promote the song; it never changes a value's status (product owner, 2026-12-23). Gaps are never filled from hindigeetmala.net, the origin of the source database.
@@ -824,7 +844,7 @@ The focus set is drawn by `verimu catalog focus draw --seed N --approval "..."`,
 - Review time per correction (median and p90) by item kind.
 - Assertion-based verifications: count and share.
 - Calibration table.
-- Decade table: record count and Gold share, 1950s onward.
+- Decade table: song count and golden share, 1950s onward.
 - Cohort health: audited, returned, awaiting.
 - Single-reviewer share.
 - Capacity: hours used against budget, backlog per band, projected weeks.
@@ -839,7 +859,9 @@ Covers FR-53 and AC-11.
 - **JSON Lines files**: `recordings.jsonl`, `persons.jsonl`, `albums.jsonl`, `works.jsonl`;
 - **JSON Schema files** for each.
 
-The export covers the whole collection (spec FR-04). Each recording carries `in_focus`, its grade and reasons, and the manifest names the focus-set version. Each field carries:
+The export covers the whole collection (spec FR-04). Each recording carries `in_focus`, its bucket (golden, text golden or not golden) and reasons, and the manifest names the focus-set version. Absent values are exported as `{"absent": true}` with `status = verified`, never as `null`.
+
+**Promotion to Increment 2 (product owner, 2026-12-23).** Text-golden songs are what Increment 2 matches audio against. Increment 2 reads them only from a versioned export, never from the catalog tables. Each export lists the text-golden songs at that moment; a song that has left golden since the previous export is listed as withdrawn. Each Increment 2 evaluation names the export it used. A link Increment 2 proposes between audio and a song is checked against the song's text; it is never evidence for that text (§9.4). Each field carries:
 - value;
 - status and its FR-52 label;
 - confidence;
@@ -915,7 +937,7 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR on the audio worker (§9.6), audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
 | **M5 Audit, grade, report, export** | Cohorts and audit rounds, grader, quality report, export, replay, calibration (once labels exist). | Do audit samples (band 4). |
 
-**Overlap.** M2 work can start alongside M1, because the baseline is measured against the frozen snapshot (spec FR-48, band 3). The grader can show provisional grades from M2 onward, but Gold needs audits (M5) or human verification.
+**Overlap.** M2 work can start alongside M1, because the baseline is measured against the frozen snapshot (spec FR-48, band 3). The grader can show provisional results from M2 onward, but golden needs audits (M5) or human verification.
 
 ## 19. Traceability
 
@@ -949,9 +971,9 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 |---|---|---|
 | Wrong external links create false agreement | Wrong values reach *provisionally accepted* | Links need P-05 or a curator, are audited like merges, and give album-level evidence only for single-composer films (§7.3). |
 | MusicBrainz and Wikidata share lineage | Agreement is counted twice | Independence is decided per statement from Wikidata references (§7.3). |
-| ASR on sung Hindi with orchestration is weak | Few audio links and few audio lyrics checks | An early 20-song benchmark (§9.6), vocal separation, windowed overlap scoring, and a *not checkable* outcome that never blocks Gold. Results are reported as coverage. |
+| ASR on sung Hindi with orchestration is weak | Few audio links and few audio lyrics checks | An early 20-song benchmark (§9.6), vocal separation, windowed overlap scoring, and a *not checkable* outcome that never holds a song back from golden. Results are reported as coverage. |
 | Audio filenames and tags are poor | Many audio files stay unlinked | Transcript evidence can still propose links for review. Unlinked audio is reported, not forced. |
-| Thin external coverage of long-tail songs | Long-tail stays single-source, and the Gold share stays low | Expected and reported honestly (spec §13, Q1). Queue ordering prefers long-tail inside each band. |
+| Thin external coverage of long-tail songs | Long-tail stays single-source, and the golden share stays low | Expected and reported honestly (spec §13, Q1). Queue ordering prefers long-tail inside each band. |
 | Curator capacity (4 h/week) | Long timeline | Curator-first milestones, one-screen items, batch alias decisions, projections in every report. |
 | Source database changes during the increment | Snapshot drift | All reads go through snapshots, and "before" is fixed to the frozen snapshot. |
 

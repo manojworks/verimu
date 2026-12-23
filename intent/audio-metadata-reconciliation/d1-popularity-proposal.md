@@ -125,7 +125,7 @@ These programmes have no single published playlist. Each programme's list is bui
 - ***Bhoole Bisre Geet* is dropped** for day 1: it does not meet the 20-episode rule. *Jay Mala* and *Sadabahar Geet* are not added, for the same reason.
 - Day 1 therefore has **three lists**: Binaca Geetmala, *Purani Filmon Ka Sangeet* and *Chhaya Geet*.
 - *Purani Filmon Ka Sangeet* is built from **every broadcast found** on archive.org, not a sample.
-- *Chhaya Geet* is collected, and whether it stays is decided at the trial cut, once its match rate is known. Films are never added to its entries from the catalog or from hindigeetmala.net (rules 4 and 6).
+- *Chhaya Geet* is collected, and whether it stays is decided at the trial cut, once its match rate is known. **Changed (product owner, 2026-12-23): deferred** until list matching works on titles alone; Binaca and *Purani Filmon Ka Sangeet* gave only 9 songs on two lists, and a titles-only list would add little. Films are never added to its entries from the catalog or from hindigeetmala.net (rules 4 and 6).
 - **Expected effect, to be confirmed by the trial cut:** Binaca (1954–1980) and *Purani Filmon Ka Sangeet* (mostly 1930s–1950s) overlap little, so few songs will be on two lists, and popular status will rest mostly on view counts. Single-list songs go to the watch list. The two-list floor is kept as signed off; the trial cut shows its effect.
 
 **Sources found (2026-12-09)**

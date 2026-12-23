@@ -1,6 +1,6 @@
 # Verimu
 
-Verimu builds a trusted catalog of Hindi songs from noisy metadata. Increment 1 (current) is the **golden catalog**: about 70,000 recordings are ingested, normalized, reconciled and graded Gold, Silver or Bronze, with full provenance. One curator reviews a focus set of about 10,000 at 4 hours a week. Increment 2 (later) is audio ↔ record matching.
+Verimu builds a trusted catalog of Hindi songs from noisy metadata. Increment 1 (current) is the **golden catalog**: about 70,000 recordings are ingested, normalized, reconciled and graded **golden** or **not golden**, with full provenance. The unit is the song: its text attributes (Increment 1) and its audio (Increment 2) (product owner, 2026-12-23). One curator reviews a focus set of about 10,000 at 4 hours a week. Increment 2 (later) is audio ↔ record matching.
 
 ## Read first
 - `intent/audio-metadata-reconciliation/intent.md`: why.
