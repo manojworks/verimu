@@ -281,6 +281,8 @@ Entities:
   4. audit samples;
   5. all other queue items (upload checks, record merges below P-05, external and audio links, list entries (FR-49)).
 
+  **Baseline share** (P-14, product owner, 2026-12-24): until the baseline is complete, P-14 of the weekly budget goes to band 3 and the rest to the other bands in order, so song review never starves the baseline.
+
   The system estimates the time each band needs from logged review times (FR-43). It reports the projected number of weeks to clear each band. It flags any cohort whose values are provisionally accepted but not yet audited; such values cannot make a song golden (FR-50).
 - **FR-49** **List-entry review** (product owner, 2026-12-24). Curated-list data is kept after it adds to popularity, and the entries the matcher could not place are resolved by the curator.
   - **Items.** One band-5 item per distinct entry (list, title, film) that is ambiguous, weak or unmatched. One decision covers every play of that entry.
@@ -319,8 +321,9 @@ Entities:
 - **FR-60** **Baseline sample.** Before the first cleanup decision is applied, the system takes a **frozen snapshot** of the original data. The snapshot is never changed during this increment. A stratified random sample of P-10 records, drawn from the focus recordings in the snapshot (FR-06), is hand-verified field by field by curators. It is split evenly between popular and long-tail.
   - Cleanup can go ahead while the baseline is being verified, because the baseline refers to the snapshot, not the live catalog.
   - This sample is the reference for error rates. It is kept apart from the review queue and is not used to tune the pipeline.
+  - **Label reuse** (product owner, 2026-12-24). Once a baseline record is labelled, the curator may apply its labels to the catalog. Each applied label becomes an ordinary curator decision on the song (FR-43), with the label's evidence; names must resolve to existing or newly created people and albums (design §11.2). The labels themselves stay unchanged. Because applied labels make those songs correct, the after-cleanup error rate is taken **only** from a fresh sample (FR-61, AC-02), never from the baseline records.
   - **Known limitation:** while there is one curator (§3), the same person verifies the baseline and does the cleanup, so the two measures are not independent. The report states this.
-- **FR-61** **Per-field error rate, before and after.** For each text attribute (P-01: title, film/album, release year, singers, music directors, lyricists, actors, categories, lyrics in one script; all nine measured, product owner, 2026-12-24), the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
+- **FR-61** **Per-field error rate, before and after.** For each text attribute (P-01: title, film/album, release year, singers, music directors, lyricists, actors, categories, lyrics in one script; all nine measured, product owner, 2026-12-24), the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured on a fresh sample drawn the same way, against the cleaned catalog. Since labels may be applied (FR-60), the baseline records' own after-cleanup rate is not reported as an error rate.
 - **FR-62** **Golden share and effort.** The report shows the count and share of golden and text-golden songs, popular and long-tail separately (product owner, 2026-12-23), and the review time per correction (median and 90th percentile) by item type. It also shows the count and share of verified values that rest on a curator assertion rather than a citation (FR-43).
 - **FR-63** **Calibration.** Confidence values are grouped into bands (proposed: 0.5–0.7, 0.7–0.9, 0.9–0.97, ≥ 0.97). For each band the report shows the claimed confidence next to the accuracy observed in audits and reference samples.
 - **FR-64** **Segmentation and coverage.**
@@ -350,6 +353,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 | P-11 | Focus set size (FR-05) | about 10,000 recordings |
 | P-12 | Priority score weights (FR-41): readiness, popularity, audio | 0.5, 0.3, 0.2; to be tuned after 4–6 weeks of curator work (product owner, 2026-12-23) |
 | P-13 | Share of songs presented for review that are long-tail (FR-41) | about 20 %; revisit if the long tail stays too long (product owner, 2026-12-23) |
+| P-14 | Share of the weekly curator budget for the baseline until it is complete (FR-48) | 50 % (2 of 4 hours; product owner, 2026-12-24) |
 | — | Weekly curator budget (FR-48) | 4 person-hours |
 
 ## 11. Non-functional requirements
@@ -391,7 +395,7 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
 ## 13. Open questions
 
 1. **Curator capacity versus parameters.** With 4 person-hours a week, the current parameters imply a long timeline. Rough estimates, to be replaced by measured review times (FR-66):
-   - The baseline sample alone (P-10: 400 records × 9 text attributes, at about 7–8 minutes per record, estimated) needs about 50 hours, roughly **12–13 weeks** of all curator time. It was 30 hours (8 weeks) for six fields; all nine were chosen on 2026-12-24 (open question 9).
+   - The baseline sample alone (P-10: 400 records × 9 text attributes, at about 7–8 minutes per record, estimated) needs about 50 hours, roughly **12–13 weeks** of all curator time, or about **25 weeks** at the P-14 share of half the budget. It was 30 hours (8 weeks) for six fields; all nine were chosen on 2026-12-24 (open question 9).
    - The cohort definition (field × source combination × decade × popularity) could produce 100 or more cohorts. At P-07 = 30 values each, one audit round is about **3,000 items**.
    - Until audits complete, provisionally accepted values cannot make a song golden, so the golden share will stay low at first.
    - Single-source attributes make a song golden only through human verification (FR-31), and much of the long-tail has a single source. The long-tail golden share is therefore expected to stay low for a long time. This is intended and is reported honestly.
