@@ -64,4 +64,6 @@ table.labels tr.divider td { background: #f4f4f4; font-weight: bold; font-size: 
 table.labels td.choice label { display: block; white-space: nowrap; }
 table.labels td.entry input, table.labels td.entry textarea { width: 100%; box-sizing: border-box; }
 table.labels .own-citation { margin-top: .25rem; font-size: .9em; }
+table.labels pre.lyrics { white-space: pre-wrap; max-height: 18rem; overflow-y: auto; font-family: inherit; margin: .3rem 0; }
+table.labels td.entry select { width: 100%; margin-bottom: .25rem; }
 .progress { margin: .4rem 0; }

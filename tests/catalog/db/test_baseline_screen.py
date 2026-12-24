@@ -1,5 +1,6 @@
-"""The baseline review screen (design §11.2 "Baseline items", §14; spec FR-60, FR-43, AC-12;
-slice 6 review, product owner 2026-12-17 and 2026-12-18)."""
+"""The baseline review screen (design §11.2 "Baseline items", §14; spec FR-60, FR-61, FR-43,
+AC-12; slice 6 review, product owner 2026-12-17 and 2026-12-18; nine attributes, slice 8a,
+product owner 2026-12-24)."""
 
 import re
 
@@ -54,9 +55,9 @@ def all_fields(action: str, **extra) -> dict[str, str]:
     return {**{f"action_{f.name}": action for f in B.FIELDS}, **extra}
 
 
-def test_screen_shows_every_field_with_the_four_source_fields_below(client, drawn):
-    """Product owner, 2026-12-17: all fields shown; title and film highlighted at the top;
-    release year, singers, music director and lyricist below them."""
+def test_screen_shows_all_nine_attributes_with_the_anchor_on_top(client, drawn):
+    """Product owner, 2026-12-17: all fields shown; title and film highlighted at the top.
+    2026-12-24: all nine text attributes (P-01), so actors, categories and lyrics too."""
     home = client.get("/").text
     assert "0 of 20 done" in home and "/next?kind=baseline" in home
     r = client.get("/next?kind=baseline", follow_redirects=False)
@@ -66,7 +67,9 @@ def test_screen_shows_every_field_with_the_four_source_fields_below(client, draw
     assert "anchor-box" in page and "first-line" in page
     rows = re.findall(r'<tr class="label-row( anchor)?">\s*<th scope="row">([^<]+)</th>', page)
     assert rows == [(" anchor", "Title"), (" anchor", "Film / album"), ("", "Release year"),
-                    ("", "Singers"), ("", "Music director"), ("", "Lyricist")]
+                    ("", "Singers"), ("", "Music director"), ("", "Lyricist"),
+                    ("", "Actors"), ("", "Categories"), ("", "Lyrics")]
+    assert page.count('value="absent"') == 8 and "Save all nine" in page
     assert page.index("Film / album") < page.index("Source values to check") \
         < page.index("Release year")
     with drawn.connect() as conn:
@@ -84,7 +87,8 @@ def test_each_field_needs_evidence_except_unknown(client, drawn):
     assert r.status_code == 422 and "Title: A citation needs a description" in r.text
     r = client.post(f"/items/{item}/decide", data={**all_fields("confirm"),
                                                    "action_lyricist": ""})
-    assert r.status_code == 422 and "Lyricist: choose confirm, correct or unknown" in r.text
+    assert r.status_code == 422 and \
+        "Lyricist: choose confirm, correct, absent or unknown" in r.text
     r = client.post(f"/items/{item}/decide", data=all_fields("unknown"),
                     follow_redirects=False)
     assert r.status_code == 303
@@ -111,7 +115,10 @@ def test_labels_split_time_and_leave_the_catalog_unchanged(client, drawn):
                       timer_id=str(timer), action_singers="correct",
                       value_singers="Geeta Dutt\nNobody New; Another Person",
                       citation_singers="LP sleeve", action_release_year="correct",
-                      value_release_year="1961", action_lyricist="unknown")
+                      value_release_year="1961", action_lyricist="unknown",
+                      action_actors="absent", action_categories="correct",
+                      value_categories="Sad", citation_categories="a lament for a lost love",
+                      action_lyrics="unknown")
     r = client.post(f"/items/{item}/decide", data=form, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/next"
     with drawn.connect() as conn:
@@ -127,12 +134,15 @@ def test_labels_split_time_and_leave_the_catalog_unchanged(client, drawn):
         assert conn.execute(select(review_item.c.state).where(review_item.c.id == item)
                             ).scalar_one() == "done"
     by = {f: (v, a, c) for f, v, a, c, _ in rows}
+    assert len(rows) == 9
+    assert by["actors"] == ({"absent": True}, "enter", "HFGK vol. 3")
+    assert by["categories"] == ({"tags": ["Sad"]}, "enter", None)
     assert by["singers"] == ({"names": ["Geeta Dutt", "Nobody New", "Another Person"]},
                              "enter", "LP sleeve")
     assert by["release_year"] == (1961, "enter", "HFGK vol. 3")
     assert by["lyricist"][1:] == ("unknown", None)
     assert by["title"][1] == "accept" and by["title"][0]["text"]
-    assert sum(s for *_, s in rows) == 125 and max(s for *_, s in rows) == 21
+    assert sum(s for *_, s in rows) == 125 and max(s for *_, s in rows) == 14
     assert "1 of 20 done" in client.get("/").text
 
 
@@ -145,3 +155,28 @@ def test_confirm_needs_a_source_value():
         B.parse(all_fields("unknown", action_release_year="correct",
                            value_release_year="sixties", citation="c"), shown)
     assert B.split_seconds(125, 6) == [21, 21, 21, 21, 21, 20]
+    assert B.split_seconds(125, 9) == [14] * 8 + [13]
+
+
+def test_confirmed_lyrics_are_tied_to_the_text_shown(client, drawn):
+    """Design §11.2: lyrics are checked in one script, for the right song and complete; a
+    confirmation records the script and a SHA-256 of the text the curator saw."""
+    with drawn.connect() as conn:
+        items = conn.execute(select(review_item.c.id, review_item.c.target)
+                             .where(review_item.c.kind == "baseline")
+                             .order_by(review_item.c.id)).all()
+        with_lyrics = [(i, s) for i, t in items for s in B.shown_values(
+            conn, int(t["entity_id"])) if s.field.name == "lyrics" and s.text]
+    if not with_lyrics:
+        pytest.skip("no baseline record with lyrics in the fixture")
+    item, lyrics = with_lyrics[0]
+    page = client.get(f"/items/{item}").text
+    assert "<details>" in page and 'name="problem_lyrics"' in page
+    form = {**all_fields("unknown"), "action_lyrics": "confirm", "citation": "LP sleeve"}
+    r = client.post(f"/items/{item}/decide", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    with drawn.connect() as conn:
+        value = conn.execute(select(baseline_label.c.value)
+                             .where(baseline_label.c.field == "lyrics")).scalar_one()
+    assert value == {"verdict": "right", "script": lyrics.script,
+                     "sha256": B.text_sha256(lyrics.text)}

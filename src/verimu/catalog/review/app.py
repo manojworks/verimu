@@ -211,7 +211,7 @@ def create_app(engine: Engine, session_secret: str,
         return {"item": item, "rid": rid, "song": song_line(conn, rid),
                 "shown": baseline.shown_values(conn, rid),
                 "first_line": baseline.first_lyric_line(conn, rid),
-                "done": done, "total": total}
+                "lyrics_problems": baseline.LYRICS_PROBLEMS, "done": done, "total": total}
 
     @app.get("/items/{item_id}", response_class=HTMLResponse)
     def item_page(request: Request, item_id: int):

@@ -77,7 +77,9 @@ def test_slice6_end_to_end_is_reproducible(admin_url, tmp_path):
             for item in items:
                 B.decide(conn, item, curator, {
                     **{f"action_{f.name}": "confirm" for f in B.FIELDS},
-                    "action_lyricist": "unknown", "evidence_kind": "citation",
+                    "action_lyricist": "unknown", "action_actors": "absent",
+                    "action_categories": "unknown", "action_lyrics": "unknown",
+                    "evidence_kind": "citation",
                     "citation": "HFGK"})
         with a.connect() as conn:
             assert len(conn.execute(select(baseline_label)).all()) == 3 * len(B.FIELDS)

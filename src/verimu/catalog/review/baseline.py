@@ -1,9 +1,20 @@
 """Baseline records (design §11.2 "Baseline items", §14 baseline workflow; spec FR-60, FR-61).
 
 One item per sampled record. The curator sees the record's identity (title, film, first
-lyric line) highlighted, with the source's release year, singers, music director and
-lyricist below (product owner, 2026-12-17). For each of the six core fields they confirm
-the shown value, correct it, or mark it unknown.
+lyric line) highlighted, with the source's other text attributes below (product owner,
+2026-12-17). All nine text attributes are labelled (P-01; product owner, 2026-12-24): title
+and film, release year, singers, music director, lyricist, actors, categories and lyrics.
+For each the curator confirms the shown value, corrects it, marks it absent (the song has
+none; not for the title, spec FR-15) or marks it unknown.
+
+- Title and lyrics need one script (FR-15): the Roman form is shown, else the Devanagari.
+- Lyrics are checked for being the right song and complete. A correction names the problem;
+  pasting the right text is optional.
+- Categories are subjective. Only a category that clearly does not fit is an error, and a
+  missing one is not, unless the curator is sure one applies; the curator's judgement, with a
+  justification, is evidence (product owner, 2026-12-24).
+- An absent label is stored as `{"absent": true}` (design §5.2) with action `enter`, and
+  needs evidence like a correction; a justification is enough (FR-43).
 
 Each field gets one `decision` and one `baseline_label`. Labels are text: they never create
 a person or album and never change a catalog value (spec FR-60; product owner, 2026-12-18).
@@ -12,7 +23,9 @@ The item's logged time is split evenly over its decisions, so weekly totals stay
 (AC-12).
 """
 
-from dataclasses import dataclass
+import hashlib
+import re
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Connection, func, insert, select, update
@@ -28,23 +41,40 @@ from verimu.catalog.review.fields import YEAR_RANGE
 class LabelField:
     name: str
     """The P-01 field name stored in `baseline_label.field`."""
-    catalog_field: str
+    catalog_fields: tuple[str, ...]
+    """Catalog fields to show, first present wins (title and lyrics: Roman, else Devanagari)."""
     label: str
     kind: str
-    """text, year or names."""
+    """text, year, names, tags or lyrics."""
     anchor: bool
     """Highlighted at the top: it tells the curator which song this is."""
+    judgement: bool = False
+    """The field's own evidence box takes the curator's justification (categories)."""
+
+    @property
+    def can_be_absent(self) -> bool:
+        return self.name != "title"
 
 
 FIELDS = (
-    LabelField("title", "title_roman", "Title", "text", True),
-    LabelField("album", "album", "Film / album", "text", True),
-    LabelField("release_year", "release_year", "Release year", "year", False),
-    LabelField("singers", "singers", "Singers", "names", False),
-    LabelField("music_director", "music_director", "Music director", "names", False),
-    LabelField("lyricist", "lyricist", "Lyricist", "names", False),
+    LabelField("title", ("title_roman", "title_devanagari"), "Title", "text", True),
+    LabelField("album", ("album",), "Film / album", "text", True),
+    LabelField("release_year", ("release_year",), "Release year", "year", False),
+    LabelField("singers", ("singers",), "Singers", "names", False),
+    LabelField("music_director", ("music_director",), "Music director", "names", False),
+    LabelField("lyricist", ("lyricist",), "Lyricist", "names", False),
+    LabelField("actors", ("on_screen_performers",), "Actors", "names", False),
+    LabelField("categories", ("categories",), "Categories", "tags", False, judgement=True),
+    LabelField("lyrics", ("lyrics_roman", "lyrics_devanagari"), "Lyrics", "lyrics", False),
 )
-ACTIONS = {"confirm": "accept", "correct": "enter", "unknown": "unknown"}
+ACTIONS = {"confirm": "accept", "correct": "enter", "absent": "enter", "unknown": "unknown"}
+LYRICS_PROBLEMS = {"wrong_song": "Wrong song", "incomplete": "Incomplete",
+                   "bad_text": "Garbled or wrong words"}
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+
+def script_of(text: str) -> str:
+    return "devanagari" if _DEVANAGARI.search(text) else "roman"
 
 
 @dataclass
@@ -52,8 +82,10 @@ class Shown:
     field: LabelField
     text: str
     """The source value as shown; what *confirm* labels."""
-    names: list[str]
-    """For name fields: the names, one per line in the form."""
+    names: list[str] = field(default_factory=list)
+    """For name and tag fields: the entries, one per line in the form."""
+    script: str = ""
+    """For title and lyrics: the script shown."""
 
 
 def _names(conn: Connection, value: Any) -> list[str]:
@@ -62,16 +94,31 @@ def _names(conn: Connection, value: Any) -> list[str]:
     return [known[i] for i in ids if i in known]
 
 
+def _first_present(conn: Connection, recording_id: int, f: LabelField) -> tuple[str, Any]:
+    for fld in f.catalog_fields:
+        current = view.current_value(conn, "recording", recording_id, fld)
+        if current is not None and current.value not in (None, "", [], {}):
+            return fld, current.value
+    return f.catalog_fields[0], None
+
+
 def shown_values(conn: Connection, recording_id: int) -> list[Shown]:
     out = []
     for f in FIELDS:
-        current = view.current_value(conn, "recording", recording_id, f.catalog_field)
-        value = current.value if current else None
+        fld, value = _first_present(conn, recording_id, f)
         if f.kind == "names":
             names = _names(conn, value)
             out.append(Shown(f, ", ".join(names), names))
+        elif f.kind == "tags":
+            tags = [t for t in (value or []) if isinstance(t, str) and t.strip()]
+            out.append(Shown(f, ", ".join(tags), tags))
+        elif f.kind == "lyrics":
+            text = value.strip() if isinstance(value, str) else ""
+            out.append(Shown(f, text, script=fld.removeprefix("lyrics_") if text else ""))
         else:
-            out.append(Shown(f, view.display(conn, f.catalog_field, value), []))
+            text = view.display(conn, fld, value)
+            script = fld.removeprefix("title_") if f.name == "title" and text else ""
+            out.append(Shown(f, text, script=script))
     return out
 
 
@@ -91,8 +138,24 @@ def split_names(text: str) -> list[str]:
             if n.strip()]
 
 
+def split_tags(text: str) -> list[str]:
+    """Categories as typed: one per line, or separated by commas."""
+    return [" ".join(t.split()) for line in text.splitlines() for t in line.split(",")
+            if t.strip()]
+
+
+def text_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def label_value(f: LabelField, text: str) -> Any:
     """A label's stored value from the text shown or typed. Raises DecisionError."""
+    if f.kind == "tags":
+        tags = split_tags(text)
+        if not tags:
+            raise DecisionError(f"{f.label}: enter at least one category, or mark them "
+                                "absent or unknown.")
+        return {"tags": tags}
     if f.kind == "year":
         t = text.strip()
         if not t.isdigit() or not YEAR_RANGE[0] <= int(t) <= YEAR_RANGE[1]:
@@ -106,7 +169,28 @@ def label_value(f: LabelField, text: str) -> Any:
     t = " ".join(text.split())
     if not t:
         raise DecisionError(f"{f.label}: enter the value, or mark it unknown.")
+    if f.name == "title":
+        return {"text": t, "script": script_of(t)}
     return {"text": t}
+
+
+def lyrics_value(s: Shown, action: str, problem: str, text: str) -> dict[str, Any]:
+    """A lyrics label. *Confirm* records which text was confirmed (script and SHA-256), so
+    the label stays tied to it; a correction names the problem, with the right text if the
+    curator pasted it. Raises DecisionError."""
+    if action == "confirm":
+        return {"verdict": "right", "script": s.script, "sha256": text_sha256(s.text)}
+    if problem not in LYRICS_PROBLEMS:
+        raise DecisionError("Lyrics: choose what is wrong (wrong song, incomplete, or "
+                            "garbled or wrong words).")
+    out: dict[str, Any] = {"verdict": "wrong", "problem": problem}
+    if s.text:
+        out |= {"script": s.script, "sha256": text_sha256(s.text)}
+    pasted = text.strip()
+    if pasted:
+        out["text"] = pasted
+        out["text_script"] = script_of(pasted)
+    return out
 
 
 @dataclass(frozen=True)
@@ -123,7 +207,7 @@ def parse(form: dict[str, str], shown: list[Shown]) -> list[FieldAnswer]:
                       form.get("citation_url", ""), form.get("justification", ""))
     missing = [s.field.label for s in shown if form.get(f"action_{s.field.name}") not in ACTIONS]
     if missing:
-        raise DecisionError(f"{', '.join(missing)}: choose confirm, correct or unknown.")
+        raise DecisionError(f"{', '.join(missing)}: choose confirm, correct, absent or unknown.")
     answers = []
     for s in shown:
         f = s.field
@@ -131,20 +215,34 @@ def parse(form: dict[str, str], shown: list[Shown]) -> list[FieldAnswer]:
         if action == "unknown":
             answers.append(FieldAnswer(f, action, None, Evidence("none")))
             continue
-        if action == "confirm":
-            if not s.text:
-                raise DecisionError(f"{f.label}: the source has no value to confirm; "
-                                    "correct it or mark it unknown.")
-            text = "\n".join(s.names) if f.kind == "names" else s.text
-        else:
-            text = form.get(f"value_{f.name}", "")
+        if action == "absent" and not f.can_be_absent:
+            raise DecisionError(f"{f.label}: every song has a title; it cannot be absent.")
+        if action == "confirm" and not s.text:
+            raise DecisionError(f"{f.label}: the source has no value to confirm; "
+                                "correct it, or mark it absent or unknown.")
         own = form.get(f"citation_{f.name}", "").strip()
-        evidence = Evidence("citation", own) if own else shared
+        if not own:
+            evidence = shared
+        elif f.judgement:
+            evidence = Evidence("assertion", justification=own)
+        else:
+            evidence = Evidence("citation", own)
         try:
             evidence.check(ACTIONS[action])
         except DecisionError as e:
             raise DecisionError(f"{f.label}: {e}") from None
-        answers.append(FieldAnswer(f, action, label_value(f, text), evidence))
+        if action == "absent":
+            value: Any = {"absent": True}
+        elif f.kind == "lyrics":
+            value = lyrics_value(s, action, form.get("problem_lyrics", ""),
+                                 form.get("value_lyrics", ""))
+        elif action == "confirm" and f.kind == "tags":
+            value = {"tags": list(s.names)}
+        elif action == "confirm":
+            value = label_value(f, "\n".join(s.names) if f.kind == "names" else s.text)
+        else:
+            value = label_value(f, form.get(f"value_{f.name}", ""))
+        answers.append(FieldAnswer(f, action, value, evidence))
     return answers
 
 
@@ -156,7 +254,7 @@ def split_seconds(total: int, parts: int) -> list[int]:
 
 def decide(conn: Connection, item_id: int, curator_id: int, form: dict[str, str],
            timer_id: int | None = None) -> list[int]:
-    """Record a baseline record's six labels. Raises DecisionError, writing nothing."""
+    """Record a baseline record's nine labels. Raises DecisionError, writing nothing."""
     item = conn.execute(select(review_item).where(review_item.c.id == item_id)
                         .with_for_update()).one_or_none()
     if item is None or item.kind != "baseline":
