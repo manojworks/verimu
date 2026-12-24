@@ -42,7 +42,7 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
 
   How complete or clean a record looks is never a selection criterion: choosing the cleanest records would make the error rates look better than the catalog really is. The focus set is chosen once the popularity segments exist (open question 2). Its rules, seed and members are recorded, so it can be reproduced. If the popular recordings alone exceed P-11, the product owner decides whether to raise P-11 or to take the highest-scoring ones.
 - **FR-06** **Effect of the focus set.**
-  - **Review queue:** an item enters the queue (FR-40) only if it affects at least one focus recording. A person merge affects every recording that credits the person. Curators can still flag and correct any recording, in or outside the focus set.
+  - **Review queue:** an item enters the queue (FR-40) only if it affects at least one focus recording. A person merge affects every recording that credits the person. **Exception** (product owner, 2026-12-24): list-entry items (FR-49) may enter band 5 without a focus recording, because an unmatched entry has no recording at all. Curators can still flag and correct any recording, in or outside the focus set.
   - **Baseline and audits** draw only from focus recordings (FR-44, FR-60). An audit result applies only to the focus members of a cohort. A provisionally accepted value outside the focus set counts as unaudited, so it cannot make a song golden (FR-50) or be labelled verified (FR-52).
   - **Reporting** describes the focus set, and shows coverage for the whole collection (FR-64).
   - **Export** includes the whole collection, with each recording marked as in or outside the focus set (FR-53).
@@ -222,9 +222,10 @@ Entities:
   - recording and album merges below P-05;
   - baseline-sample items (FR-60);
   - audit samples (FR-44);
-  - every value in a cohort returned to full review (FR-45).
+  - every value in a cohort returned to full review (FR-45);
+  - curated-list entries the matcher could not place (FR-49).
 
-  Only items that affect at least one focus recording enter the queue (FR-06).
+  Only items that affect at least one focus recording enter the queue (FR-06), except list-entry items.
 - **FR-41** **Song review and ranking** (product owner, 2026-12-23). Open questions on a song's text attributes are reviewed **one song at a time**: the curator opens a song that is not golden and settles its open attributes together, with one citation able to support several of them. Songs are presented in order of a **priority score**:
   - **readiness** (0 to 1): how many of the song's text attributes are settled, and how firmly. Each attribute counts by its state: verified or absent; matched to a curator-confirmed person; matched to a pipeline-proposed person; agreeing with a curated list entry; present but unchecked; missing, unknown or disputed (zero). A disputed attribute is also flagged on the song;
   - **popularity** (0 to 1): from online views, and from curated lists;
@@ -278,9 +279,21 @@ Entities:
   2. person merges;
   3. the baseline sample (FR-60), which must be complete before any "after cleanup" figure is reported. Because the baseline is verified against a frozen snapshot, cleanup in bands 1 and 2 can go ahead before it is complete;
   4. audit samples;
-  5. all other queue items (upload checks, record merges below P-05, external and audio links).
+  5. all other queue items (upload checks, record merges below P-05, external and audio links, list entries (FR-49)).
 
   The system estimates the time each band needs from logged review times (FR-43). It reports the projected number of weeks to clear each band. It flags any cohort whose values are provisionally accepted but not yet audited; such values cannot make a song golden (FR-50).
+- **FR-49** **List-entry review** (product owner, 2026-12-24). Curated-list data is kept after it adds to popularity, and the entries the matcher could not place are resolved by the curator.
+  - **Items.** One band-5 item per distinct entry (list, title, film) that is ambiguous, weak or unmatched. One decision covers every play of that entry.
+  - **The matcher is improved first** (title variants, opening-words titles, suffixes, alternative film names), so the queue opens with as few items as possible.
+  - **Order:** first entries whose match would put a song on a second list (a segment change, §2), then Binaca entries, then *Purani Filmon Ka Sangeet* entries by number of plays.
+  - **Outcomes:**
+    1. **This song:** the entry is linked to the song, and the song's list count changes.
+    2. **This song, attributes look wrong:** the link, plus a curator-raised review item on the song. The fix needs its own evidence; the list entry is never evidence (rule 7 in CLAUDE.md).
+    3. **Not in the catalog:** the entry goes on the **catalog-gap list**, a report for the product manager with title, film, year, the lists it is on and the curator's note. Songs are not added in this increment (sources are read-only); filling gaps is a later decision.
+    4. **Not a song** (an announcement, a filler): the entry is closed.
+    5. **Can't tell:** like *mark unknown*; needs no evidence and may be raised again.
+  - No outcome deletes an entry. List snapshots stay append-only, and every outcome is a recorded decision with logged time.
+  - Estimated at about 1.5 minutes per entry, more for *not in the catalog*. At 4 hours a week band 5 may wait months; the capacity report (FR-66) says so.
 
 ## 8. Functional requirements: grading, abstention and export
 
