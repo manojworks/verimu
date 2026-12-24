@@ -307,7 +307,7 @@ Entities:
   - Cleanup can go ahead while the baseline is being verified, because the baseline refers to the snapshot, not the live catalog.
   - This sample is the reference for error rates. It is kept apart from the review queue and is not used to tune the pipeline.
   - **Known limitation:** while there is one curator (§3), the same person verifies the baseline and does the cleanup, so the two measures are not independent. The report states this.
-- **FR-61** **Per-field error rate, before and after.** For each of the six fields the baseline measures (title, film/album, release year, singers, music directors, lyricists; unchanged by the decision of 2026-12-23, see open question 9), the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
+- **FR-61** **Per-field error rate, before and after.** For each text attribute (P-01: title, film/album, release year, singers, music directors, lyricists, actors, categories, lyrics in one script; all nine measured, product owner, 2026-12-24), the error rate is measured on the baseline sample against the frozen snapshot (before). After cleanup it is measured against the cleaned catalog, and again on a fresh sample drawn the same way.
 - **FR-62** **Golden share and effort.** The report shows the count and share of golden and text-golden songs, popular and long-tail separately (product owner, 2026-12-23), and the review time per correction (median and 90th percentile) by item type. It also shows the count and share of verified values that rest on a curator assertion rather than a citation (FR-43).
 - **FR-63** **Calibration.** Confidence values are grouped into bands (proposed: 0.5–0.7, 0.7–0.9, 0.9–0.97, ≥ 0.97). For each band the report shows the claimed confidence next to the accuracy observed in audits and reference samples.
 - **FR-64** **Segmentation and coverage.**
@@ -357,7 +357,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 
 | ID | Criterion | Traces to (intent) |
 |---|---|---|
-| AC-01 | The baseline error rate for each of the six baseline fields is measured on the P-10 sample and reported separately for popular and long-tail. | Success: error rate before |
+| AC-01 | The baseline error rate for each of the nine text attributes is measured on the P-10 sample and reported separately for popular and long-tail. | Success: error rate before |
 | AC-02 | The after-cleanup error rate is measured on a fresh sample drawn the same way and reported beside AC-01. | Success: error rate after |
 | AC-03 | The report shows golden and text-golden counts and shares, popular and long-tail separately, and review time per correction (median, p90). | Success: share at Gold, review time |
 | AC-04 | In every confidence band with at least 30 audited values, observed accuracy is at least the band's lower bound. | Success: confidence is honest |
@@ -378,7 +378,7 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
 ## 13. Open questions
 
 1. **Curator capacity versus parameters.** With 4 person-hours a week, the current parameters imply a long timeline. Rough estimates, to be replaced by measured review times (FR-66):
-   - The baseline sample alone (P-10: 400 records × 6 core fields, at about 4–5 minutes per record) needs about 30 hours, roughly **8 weeks** of all curator time.
+   - The baseline sample alone (P-10: 400 records × 9 text attributes, at about 7–8 minutes per record, estimated) needs about 50 hours, roughly **12–13 weeks** of all curator time. It was 30 hours (8 weeks) for six fields; all nine were chosen on 2026-12-24 (open question 9).
    - The cohort definition (field × source combination × decade × popularity) could produce 100 or more cohorts. At P-07 = 30 values each, one audit round is about **3,000 items**.
    - Until audits complete, provisionally accepted values cannot make a song golden, so the golden share will stay low at first.
    - Single-source attributes make a song golden only through human verification (FR-31), and much of the long-tail has a single source. The long-tail golden share is therefore expected to stay low for a long time. This is intended and is reported honestly.
@@ -395,6 +395,6 @@ While there is one curator (§3), AC-05 and AC-09 are tested as written: a singl
 4. **Permissions.** Deferred to the Release gate (NFR-06), by product owner decision.
 5. **Widening the focus set.** When should the focus set grow beyond P-11, and by which rules (more popular songs, more long-tail, or a whole decade)? Decided by the product owner once measured review times (FR-66) show spare capacity.
 6. **Second curator.** When is a second curator added? Until then, second review and adjudication are suspended (§3, FR-46), and the baseline and the cleanup are done by the same person (FR-60).
-7. **Audio in the priority score (FR-41).** Which songs have audio is known only once the audio files are inventoried and linked (M4). Until then the audio part of the score is zero for every song. Should the audio inventory and linking be brought forward, and should songs with audio be added to the focus set (FR-05)?
+7. **Audio in the priority score (FR-41).** **Deferred** (product owner, 2026-12-24): the audio part of the score is zero for every song until the audio inventory (M4), or until Increment 1 is complete. The inventory is not brought forward, and the focus set is unchanged. Revisit then.
 8. **Readiness weights.** The weight of each attribute state in readiness (FR-41) is set in design §13 as a starting proposal, and confirmed or tuned with P-12.
-9. **Baseline fields.** The baseline (P-10, FR-60, FR-61) measures the six fields it was sized for. Should it also measure actors, categories and lyrics? That would lengthen each baseline record, now estimated at 4–5 minutes.
+9. **Baseline fields.** **Resolved** (product owner, 2026-12-24): the baseline measures all nine text attributes, since they would have to be measured later anyway. Each record takes longer (open question 1). P-10 stays at 400 unless the product owner decides otherwise once real times are measured (FR-66).

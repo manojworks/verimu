@@ -515,7 +515,7 @@ One screen per item, with no other tools needed (NFR-05):
 
 **Baseline items (G-5).** There is one baseline item per sampled record, not one per field, so the curator researches a song once.
 - The screen shows an **identity anchor** from the frozen snapshot: the title, the film or album, and the first line of the lyrics. This tells the curator which song it is.
-- **All six core fields are shown (product owner, 2026-12-17).** The anchor fields are highlighted at the top; the snapshot's release year, singers, music director and lyricist are shown below them. The curator confirms or corrects each field from their own research.
+- **All text attributes are shown (product owner, 2026-12-17; nine attributes from 2026-12-24).** The anchor fields are highlighted at the top; the snapshot's release year, singers, music director, lyricist, actors, categories and lyrics are shown below them. Lyrics are checked in one script: the right song and complete. **Not built yet:** the screen built in slice 6b has the six original fields; actors, categories and lyrics are added before the real baseline draw. The curator confirms or corrects each field from their own research.
   - Showing the source values risks labels leaning toward them, which would make the baseline error rate read low. The report discloses that labels were made with the source values in view. If agreement with the source looks too high, the product owner revisits hiding the four fields.
 - Each field gets its own evidence (citation or curator assertion) and is stored as a `baseline_label`. One *same citation for all fields* box fills every field's evidence; any field can override it. *Unknown* needs no evidence. The item's logged time is split evenly across its decisions (AC-12).
 - **Labels are text and never create entities (product owner, 2026-12-18).** Each field is typed text, prefilled from the source; names go one per line. A label never creates a person or album and never changes a catalog value (spec FR-60). Suggesting existing people and albums while typing is not built yet (slice 6b); it can be added without changing the labels. New people, albums and other entities come only through the entity-creation workflow (E-2, §22).
@@ -669,7 +669,7 @@ Covers FR-41 (priority score), FR-50, FR-51 and FR-52. Rewritten for the song un
 
   An attribute takes the highest weight that applies.
 - **popularity** = the larger of log10(total views) ÷ 7, capped at 1, and 0.5 for each curated list the song is on, capped at 1;
-- **audio** = 1 if an audio recording is linked to the song, else 0 (0 for every song until the audio inventory exists, spec open question 7);
+- **audio** = 1 if an audio recording is linked to the song, else 0 (0 for every song until the audio inventory exists; deferred to M4 or the end of Increment 1, spec open question 7);
 - **score** = P-12 weights × (readiness, popularity, audio). Starting weights 0.5, 0.3, 0.2.
 
 The score orders curator work only. It is stored with the grade row and its parameter set, and it never reaches the export's trust labels.
