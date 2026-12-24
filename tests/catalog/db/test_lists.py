@@ -95,17 +95,18 @@ def test_ingest_refuses_a_repeated_entry_number(catalog, tmp_path):
 
 def test_match_stores_clear_matches_once(catalog, tmp_path):
     """§14.1 step 3: clear matches are stored; ambiguous, weak and bad entries count for
-    nothing; a remix entry matches the remix; a Devanagari title matches; a rerun stores
-    nothing new."""
+    nothing; a remix entry matches the remix; a Devanagari title matches; a misspelt film
+    below P-05 matches by the list rules at P-15 (slice 8b); a rerun stores nothing new."""
     stages.ingest_lists(catalog, F.write_lists(tmp_path / "lists.csv"))
     report = stages.lists_match(catalog)
     assert report["per_list"] == F.EXPECTED_ENTRIES
-    assert report["new_matches"] == 26 and len(report["ambiguous"]) == 1
+    assert report["new_matches"] == 27 and len(report["ambiguous"]) == 1
+    assert report["list_threshold"] == 0.90 and report["matcher"] == "list-matcher-2"
     with catalog.connect() as conn:
         matched = set(conn.execute(select(popularity_match.c.recording_id)).scalars())
         assert recording_of(conn, "r130") in matched           # the remix entry
         assert recording_of(conn, "o180") in matched           # the Devanagari entry
-        assert recording_of(conn, "o140") not in matched       # weak
+        assert recording_of(conn, "o140") in matched           # misspelt film, P-15
         assert not {recording_of(conn, "o200"), recording_of(conn, "o201")} & matched
     assert stages.lists_match(catalog)["new_matches"] == 0
 
@@ -143,7 +144,7 @@ def test_segment_writes_the_signed_off_cut(catalog, tmp_path):
         assert sum(r.is_original for r in rows) == 250
     total = report["per_decade"][-1]
     assert (total["songs"], total["popular"], total["long-tail"], total["watch list"]) == (
-        250, 34, 216, 7)
+        250, 34, 216, 8)
     assert report["popular_originals"] == 34 and not report["popular_exceeds_P11"]
 
     again = stages.segment(catalog)
@@ -189,9 +190,9 @@ def test_segment_trial_reports_lists_and_writes_nothing(catalog, tmp_path):
     assert [r["decade"] for r in rows] == ["1930s", "1940s", "1950s", "1960s", "1970s",
                                            "1980s", "unknown", "total"]
     assert (rows[-1]["popular"], rows[-1]["long-tail"], rows[-1]["on 1 lists"]) == (
-        "34", "216", "7")
+        "34", "216", "8")
     watch = list(csv.DictReader((out / "watch_list.csv").open(encoding="utf-8")))
-    assert len(watch) == 7
+    assert len(watch) == 8
     ranked = list(csv.DictReader((out / "popular_ranked.csv").open(encoding="utf-8")))
     assert len(ranked) == 34 and ranked[0]["by views"] == ranked[0]["by lists"] == "True"
     unmatched = (out / "unmatched_entries.csv").read_text(encoding="utf-8")

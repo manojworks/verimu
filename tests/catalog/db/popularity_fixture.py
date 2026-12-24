@@ -157,7 +157,8 @@ CHHAYA = (5, 10, 45, 60, 100, 120, 130, 160)
 PFKS = (0, 5, 25, 30)
 BINACA = (10, 100, 130)
 WEAK_FILM = 140
-"""A Chhaya Geet entry whose film is misspelt: a candidate below P-05."""
+"""A Chhaya Geet entry whose film is misspelt: below P-05, so the exact rule leaves it weak;
+the list rules match it at P-15 (slice 8b)."""
 
 HEADER = ["list", "entry_no", "title", "film", "year", "singers", "music_director", "rank",
           "episode_date", "source_url"]
@@ -203,18 +204,23 @@ def write_lists(path: Path, entries: list[dict] | None = None) -> Path:
 
 
 # Expected outcomes, worked out by hand from the sets above.
+def _outcomes(entries: int, exact: int, by_list: int = 0, ambiguous: int = 0, weak: int = 0,
+              unmatched: int = 0, bad: int = 0) -> dict[str, int]:
+    return {"entries": entries, "matched": exact + by_list, "matched_exact": exact,
+            "matched_list": by_list, "matched_credits": 0, "matched_family": 0,
+            "ambiguous": ambiguous, "weak": weak, "unmatched": unmatched, "bad": bad}
+
+
 EXPECTED_ENTRIES = {
-    "list_bhoole_bisre_geet": {"entries": 10, "matched": 9, "ambiguous": 0, "weak": 0,
-                               "unmatched": 0, "bad": 1},
-    "list_chhaya_geet": {"entries": 10, "matched": 9, "ambiguous": 0, "weak": 1,
-                         "unmatched": 0, "bad": 0},
-    "list_purani_filmon_ka_sangeet": {"entries": 6, "matched": 4, "ambiguous": 0, "weak": 0,
-                                      "unmatched": 1, "bad": 1},
-    "list_binaca_geetmala": {"entries": 5, "matched": 4, "ambiguous": 1, "weak": 0,
-                             "unmatched": 0, "bad": 0},
+    "list_bhoole_bisre_geet": _outcomes(10, 9, bad=1),
+    # The misspelt film (WEAK_FILM) is below P-05 but within P-15: the list rules match it
+    # (slice 8b, product owner 2026-12-24).
+    "list_chhaya_geet": _outcomes(10, 9, by_list=1),
+    "list_purani_filmon_ka_sangeet": _outcomes(6, 4, unmatched=1, bad=1),
+    "list_binaca_geetmala": _outcomes(5, 4, ambiguous=1),
 }
 LIST_SCORE = {0: 2, 5: 3, 10: 3, 15: 1, 20: 1, 25: 2, 30: 1, 45: 2, 60: 2, 80: 1, 100: 2,
-              120: 1, 130: 2, 160: 1, 180: 1}
+              120: 1, 130: 2, 140: 1, 160: 1, 180: 1}
 POPULAR_BY_LISTS = {i for i, n in LIST_SCORE.items() if n >= 2}
 WATCH_LIST = {i for i, n in LIST_SCORE.items() if n == 1}
 POPULAR = POPULAR_BY_VIEWS | POPULAR_BY_LISTS

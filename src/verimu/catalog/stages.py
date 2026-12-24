@@ -186,11 +186,17 @@ def segment_trial(catalog: Engine, out_dir: Path, video_column: str = "video_url
                     rule = lists.Rule.from_parameters(param_id, values)
                 except ValueError as e:
                     raise StageError(str(e)) from None
+                if lists.LIST_THRESHOLD not in values:
+                    raise StageError(f"Parameter set {param_id} has no "
+                                     f"{lists.LIST_THRESHOLD}: run `verimu catalog db upgrade`.")
                 entries, payloads = lists.entries_and_payloads(conn, snaps)
+                credit_keys = lists.recording_credit_keys(conn, sorted(r.id for r in data.recs))
         if snaps:
             c = trial.compute(data)
-            cat = lists.Catalog(c.recs, data.album_names, c.grouping.song_of, c.originals)
-            outcomes = lists.match_all(entries, cat, float(values["P-05"]))
+            cat = lists.Catalog(c.recs, data.album_names, c.grouping.song_of, c.originals,
+                                credit_keys)
+            outcomes = lists.match_all(entries, cat, float(values["P-05"]),
+                                       float(values[lists.LIST_THRESHOLD]))
             run.snapshot_ids.extend(s.id for s in snaps)
             run.report["lists"] = lists_trial.run_lists_trial(
                 data, c, entries, payloads, outcomes, rule, values.get("P-11"), out_dir)
@@ -390,9 +396,13 @@ def _list_inputs(catalog: Engine, require_views: bool, video_column: str = "vide
         except trial.TrialError as e:
             raise StageError(str(e)) from None
         param_id, values = current_parameter_set(conn)
+        if lists.LIST_THRESHOLD not in values:
+            raise StageError(f"Parameter set {param_id} has no {lists.LIST_THRESHOLD} "
+                             "(list-match threshold): run `verimu catalog db upgrade`.")
         entries = lists.entries(conn, snaps)
+        credit_keys = lists.recording_credit_keys(conn, sorted(r.id for r in data.recs))
     c = trial.compute(data)
-    cat = lists.Catalog(c.recs, data.album_names, c.grouping.song_of, c.originals)
+    cat = lists.Catalog(c.recs, data.album_names, c.grouping.song_of, c.originals, credit_keys)
     return snaps, data, c, cat, param_id, values, entries
 
 
@@ -408,19 +418,22 @@ def lists_match(catalog: Engine) -> dict[str, Any]:
     for no song; their review items come after the focus draw (spec FR-06)."""
     snaps, data, c, cat, _, values, entries = _list_inputs(catalog, require_views=False)
     threshold = float(values["P-05"])
-    outcomes = lists.match_all(entries, cat, threshold)
+    list_threshold = float(values[lists.LIST_THRESHOLD])
+    outcomes = lists.match_all(entries, cat, threshold, list_threshold)
     with catalog.connect() as conn:
         have = lists.matched_entry_ids(conn, [e.record_id for e in entries])
     new = [o for o in outcomes if o.status == "matched" and o.entry.record_id not in have]
     with pipeline_run(catalog, "lists_match") as run:
         run.snapshot_ids.extend(s.id for s in snaps)
         if new:
+            # A version family counts for each of its songs: one row per recording.
             with catalog.begin() as conn:
                 conn.execute(insert(popularity_match), [
-                    {"list_entry_record_id": o.entry.record_id, "recording_id": o.recording,
-                     "score": o.score, "run_id": run.id} for o in new])
+                    {"list_entry_record_id": o.entry.record_id, "recording_id": rid,
+                     "score": o.score, "run_id": run.id} for o in new for rid in o.recordings])
         run.report.update({
             "matcher": lists.MATCHER_VERSION, "threshold": threshold,
+            "list_threshold": list_threshold,
             "candidate_similarity": lists.CANDIDATE,
             "per_list": lists.outcome_counts(outcomes), "new_matches": len(new),
             "ambiguous": _outcome_rows(outcomes, "ambiguous"),

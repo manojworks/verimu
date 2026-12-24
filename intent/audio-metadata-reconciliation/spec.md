@@ -354,6 +354,7 @@ These answer intent open question 2 provisionally. **The product owner has decid
 | P-12 | Priority score weights (FR-41): readiness, popularity, audio | 0.5, 0.3, 0.2; to be tuned after 4–6 weeks of curator work (product owner, 2026-12-23) |
 | P-13 | Share of songs presented for review that are long-tail (FR-41) | about 20 %; revisit if the long tail stays too long (product owner, 2026-12-23) |
 | P-14 | Share of the weekly curator budget for the baseline until it is complete (FR-48) | 50 % (2 of 4 hours; product owner, 2026-12-24) |
+| P-15 | List-match threshold: the list rules match a curated-list entry at or above it (design §14.1 step 3) | 0.90 (product owner, 2026-12-24); the exact rule keeps P-05 |
 | — | Weekly curator budget (FR-48) | 4 person-hours |
 
 ## 11. Non-functional requirements

@@ -57,9 +57,10 @@ def test_duplicate_and_unknown_sources_refused(app_conn):
 
 
 def test_current_parameter_set_matches_spec(app_conn):
-    """Spec §10; set 2 (migration 0008) adds the signed-off P-08 and P-11 to set 1."""
+    """Spec §10; set 2 (migration 0008) adds the signed-off P-08 and P-11 to set 1; set 3
+    (migration 0010) adds the list-match threshold P-15 (product owner, 2026-12-24)."""
     set_id, values = parameters.current_parameter_set(app_conn)
-    assert set_id == 2
+    assert set_id == 3 and values["P-15"] == 0.90
     assert values["P-08"]["views"] == 1_000_000 and values["P-08"]["lists"] == 2
     assert values["P-11"] == 10_000
     assert values["P-01"] == ["title", "album", "release_year", "singers", "music_director",

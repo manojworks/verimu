@@ -45,7 +45,8 @@ server's LAN address.
    alias vc=/opt/verimu/deploy/scripts/vc
    vc db upgrade
    ```
-   - Check: `vc params show` prints parameter set 2 (P-08 views and lists, P-11 = 10000).
+   - Check: `vc params show` prints parameter set 3 (P-08 views and lists, P-11 = 10000,
+     P-15 = 0.9).
 6. **Curator accounts**, the same names as on the trial (the import needs them):
    `vc curator add <name>` for each; `vc curator list` to check.
 7. **Curator app service:**

@@ -82,7 +82,8 @@ def run_lists_trial(data: trial.Loaded, c: trial.Computed, entries: list[L.Entry
     matched: dict[int, set[str]] = defaultdict(set)
     for o in outcomes:
         if o.status == "matched":
-            matched[o.recording].add(o.entry.list)
+            for rid in o.recordings:
+                matched[rid].add(o.entry.list)
     segs = L.segments(list(c.members), c.views, L.song_lists(c.grouping.song_of, matched), rule)
     summary = segment_summary(c, segs, p11)
 
@@ -124,10 +125,10 @@ def run_lists_trial(data: trial.Loaded, c: trial.Computed, entries: list[L.Entry
     _write(out_dir / "watch_list.csv",
            ["song", "decade", "views", *entry_header, "recording", "title", "film or album",
             "year"],
-           ([c.grouping.song_of[o.recording], trial.song_decade(c, c.grouping.song_of[o.recording]),
-             segs[c.grouping.song_of[o.recording]].views, *entry_cols(o), *rec_cols(o.recording)]
-            for o in outcomes if o.status == "matched"
-            and segs[c.grouping.song_of[o.recording]].list_score == 1))
+           ([c.grouping.song_of[rid], trial.song_decade(c, c.grouping.song_of[rid]),
+             segs[c.grouping.song_of[rid]].views, *entry_cols(o), *rec_cols(rid)]
+            for o in outcomes if o.status == "matched" for rid in o.recordings
+            if segs[c.grouping.song_of[rid]].list_score == 1))
     popular = sorted((s for s in segs.values() if s.segment == "popular"), key=L.rank_key)
     _write(out_dir / "popular_ranked.csv",
            ["rank", "song", "original", "title", "film or album", "year", "views",

@@ -797,6 +797,15 @@ Rules for the set of lists:
 - An entry is **matched** when every candidate scoring at least P-05 is in one song, or when the entry's year picks out one such song. The stored recording is the best scoring, then same year, then the original.
 - It is **ambiguous** when strong candidates lie in several songs, **weak** when no candidate reaches P-05, and **unmatched** when there is none. Weak entries are listed with the ambiguous ones.
 - An entry counts once per song: a remix and its original on one list give that list once.
+- **List rules (slice 8b, `list-matcher-2`; product owner, 2026-12-24).** The exact rule above runs first, unchanged, so no match it makes is lost or moved. Only for an entry it does not match, the list rules run, at **P-15** (0.90) instead of P-05:
+  - the entry title is cleaned: bracketed notes ("(F)", "(2)", "[sad version]") and ellipses are dropped; for the old-style *Purani Filmon Ka Sangeet* text, "mai.n" becomes "main" and a final "-ay" becomes "-e" ("meray" = "mere");
+  - trailing version words (female, male, solo, duet, sad, part N, remix, ...) are dropped from both titles;
+  - the title score is the best of the whole-title similarity, the shorter title against as many opening words of the longer, and the entry against the opening words of the lyrics. Token-set similarity is not used here, so a short catalog title inside a long entry title is no match by itself;
+  - a film also matches an album whose key, with the spaces removed, is at least 92 similar ("Chit Chor" = "Chitchor");
+  - ties are broken by year, then by the entry's singers or music directors against the recording's;
+  - if the songs left are **versions of one song** on one film (every title the other's opening or inside it: male and female, part 1 and 2, solo and duet), the entry counts for each of them, one `popularity_match` row per recording. The catalog keeps such versions as separate songs until record merges (M3).
+  - When neither rule matches, the more telling outcome is kept (ambiguous, then weak, then unmatched).
+- **Effect on the real lists (dry run, 2026-12-24),** distinct entries: Binaca 393 → 622 of 717 matched (87 %); *Purani Filmon Ka Sangeet* 761 → 2,552 of about 3,791 (67 %). A spot check of 50 new matches found no wrong match. About 1,330 entries are left for list-entry review (spec FR-49).
 
 **4. List score.** A recording's list score is the number of distinct lists it appears on.
 

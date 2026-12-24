@@ -131,3 +131,115 @@ def test_parameter_set_without_signed_off_p08_is_refused():
 
     with pytest.raises(ValueError, match="Parameter set 1 has no signed-off P-08"):
         L.Rule.from_parameters(1, {"P-08": {"share": 0.10, "per": "decade"}})
+
+
+# --- List rules (slice 8b; product owner, 2026-12-24; design §14.1 step 3) ---------------
+
+PFKS = "list_purani_filmon_ka_sangeet"
+
+
+def _list_rule_catalog():
+    """Real cases from the Binaca and Purani Filmon Ka Sangeet trial (2026-12-24)."""
+    recs = [
+        S.Rec(1, key_of("Dil Dhundta Hai Phir Vahi Fursat Ke Raat Din"), 1975, album_id=1),
+        S.Rec(2, key_of("Bure Bhi Hum Bhale Bhi Hum"), 1973, album_id=2),
+        S.Rec(3, key_of("Mere Dil Mein Laakh Hain Baaten"), 1952, album_id=3),
+        S.Rec(4, key_of("Gori Tera Gaon Bada Pyara"), 1976, album_id=4),
+        S.Rec(5, key_of("Na Yeh Chaand Hoga Na Taare Rahenge by Geeta Dutt"), 1954,
+              album_id=5),
+        S.Rec(6, key_of("Na Yeh Chaand Hoga Na Taare Rahenge by Hemant Kumar"), 1954,
+              album_id=5),
+        S.Rec(7, key_of("Mera Joota Hai Japani Yeh Patloon Englistani Duet"), 1955, album_id=6),
+        S.Rec(8, key_of("Mera Joota Hai Japani Yeh Patloon Englistani"), 1955, album_id=6),
+        S.Rec(9, key_of("Raahi Matwale Tu Chal Tu Saath"), 1954, album_id=7),
+        S.Rec(10, key_of("Raahi Matwale Tu Chhed Ek Baar"), 1954, album_id=7),
+        S.Rec(11, key_of("Ya Kya Hai Zindagi"), 1954, album_id=8),
+        S.Rec(12, key_of("Jeevan Ke Safar Mein Rahi"), 1955, album_id=9),
+        S.Rec(13, key_of("Jeevan Ke Safar Me Rahi Milte Hain Bichhad Jaane Ko"), 1955,
+              album_id=9),
+        S.Rec(14, key_of("Ae Dil Mujhe Bata De"), 1956, album_id=10,
+              lyrics_roman=key_of("aa ha ai dil mujhe bata de tu kis pe aa gaya hai")),
+    ]
+    albums = {1: "Mausam", 2: "Banarsi Babu", 3: "Tarang", 4: "Chitchor", 5: "Shart",
+              6: "Shree 420", 7: "Waris", 8: "Parichay", 9: "Munimji", 10: "Bhai Bhai"}
+    song_of = {r.id: r.id for r in recs}
+    credits = {5: (key_of("Geeta Dutt"),), 6: (key_of("Hemant Kumar"),)}
+    return L.Catalog({r.id: r for r in recs}, albums, song_of, dict(song_of), credits)
+
+
+def lentry(i, title, film, year=None, lst="list_binaca_geetmala", credits=()):
+    return L.Entry(i, lst, f"entry:{i}", title, film, year, (), credits)
+
+
+def outcomes(entries):
+    return {o.entry.record_id: o for o in L.match_all(entries, _list_rule_catalog(), 0.97,
+                                                      0.90)}
+
+
+def test_list_title_keys_drop_notes_and_read_the_old_style():
+    assert L.list_title_key("Zindagi ittefaaq hai (solo)", "list_x") == key_of("zindagi itefak hai")
+    assert L.list_title_key("Jyot se jyot jagaate chalo (F)", "list_x") == \
+        key_of("Jyot se jyot jagaate chalo")
+    assert L.list_title_key("sub kuchh luTaaya hum ne (2), aa kar", "list_x") == \
+        key_of("sub kuchh luTaaya hum ne aa kar")
+    assert L.list_title_key("meray dil me.n laakh hai.n baate.n", PFKS) == \
+        key_of("mere dil men laakh hain baaten")
+    # Only the old-style list is read that way.
+    assert L.list_title_key("meray", "list_binaca_geetmala") == key_of("meray")
+    assert L.strip_annotations(key_of("dil dil se mila kar dekho male version")) == \
+        key_of("dil dil se mila kar dekho")
+    assert L.strip_annotations("part") == "part"          # one word always stays
+
+
+def test_the_exact_rule_runs_first_and_alone_without_p15():
+    """No match the exact rule makes is lost or moved: entry 1 matches recording 12 exactly
+    even though the list rules would also find 13."""
+    out = outcomes([lentry(1, "Jeevan ke safar mein rahi", "Munimji", 1955)])
+    assert (out[1].status, out[1].rule, out[1].recordings) == ("matched", "exact", (12,))
+    alone = L.match_all([lentry(2, "Bure bhi hum bhale bhi hum", "Banarasi Babu", 1973)],
+                        _list_rule_catalog(), 0.97)
+    assert alone[0].status == "weak"                      # no P-15: the exact rule only
+
+
+def test_list_rules_match_the_real_cases():
+    out = outcomes([
+        lentry(1, "Dil dhhoondta hai phir wohi", "Mausam", 1975),             # opening words
+        lentry(2, "Bure bhi hum bhale bhi hum", "Banarasi Babu", 1973),       # 0.90-0.97
+        lentry(3, "meray dil me.n laakh hai.n baate.n, lub pe ek na aaye", "Tarang", 1952,
+               lst=PFKS),                                                      # old style
+        lentry(4, "Gori tera gaaon bada pyaara", "Chit Chor", 1976),          # film spacing
+        lentry(5, "aa … ha … ai dil mujhay bataa de, tu kiss pe aa gaya hai", "Bhaai Bhaai",
+               1956, lst=PFKS),                                                # lyrics
+    ])
+    assert {i: (o.status, o.rule, o.recording) for i, o in out.items()} == {
+        1: ("matched", "list", 1), 2: ("matched", "list", 2), 3: ("matched", "list", 3),
+        4: ("matched", "list", 4), 5: ("matched", "list", 14)}
+
+
+def test_a_short_catalog_title_inside_a_long_entry_is_not_a_match():
+    """The doubtful case from the trial (catalog spelling "Ya Kya Hai Zindagi"): token-set
+    similarity would make it a match for a longer, different opening line."""
+    out = outcomes([lentry(1, "qismat ka likha na talay, na koyi bus chalay, ye kya hai "
+                              "zindagi", "Parichay", 1954, lst=PFKS)])
+    assert out[1].status != "matched"
+
+
+def test_credits_then_version_families_decide():
+    """Two recordings of one title on one film: the entry's singer picks one (credits);
+    with no credit, versions of one song count for each (product owner, 2026-12-24); two
+    different songs that share an opening stay ambiguous."""
+    out = outcomes([
+        lentry(1, "Na yeh chaand hoga (M)", "Shart", 1954, credits=("Hemant Kumar",)),
+        lentry(2, "Mera joota hai jaapaani", "Shree 420", 1955),
+        lentry(3, "Raahi matwaale", "Waris", 1954),
+    ])
+    assert (out[1].status, out[1].rule, out[1].recordings) == ("matched", "credits", (6,))
+    assert (out[2].status, out[2].rule, out[2].recordings) == ("matched", "family", (7, 8))
+    assert out[3].status == "ambiguous"
+
+
+def test_outcome_counts_split_matches_by_rule():
+    out = list(outcomes([lentry(1, "Jeevan ke safar mein rahi", "Munimji", 1955),
+                         lentry(2, "Mera joota hai jaapaani", "Shree 420", 1955)]).values())
+    counts = L.outcome_counts(out)["list_binaca_geetmala"]
+    assert (counts["matched"], counts["matched_exact"], counts["matched_family"]) == (2, 1, 1)

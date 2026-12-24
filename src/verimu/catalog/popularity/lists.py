@@ -6,11 +6,12 @@ without a database; the queries at the end read what they need from the catalog.
 Popularity only (CLAUDE.md rule 7): nothing here proposes or changes a field value.
 """
 
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from rapidfuzz import fuzz
+from rapidfuzz import fuzz, process
 from sqlalchemy import Connection, select
 
 from verimu.catalog.adapters.popularity_lists import POPULARITY_ONLY, SOURCE_PREFIX
@@ -18,11 +19,26 @@ from verimu.catalog.history.snapshots import SnapshotSummary, latest_closed
 from verimu.catalog.model.tables import popularity_match, source, source_record
 from verimu.catalog.normalize.keys import comparison_key as key_of
 from verimu.catalog.popularity import songs as S
+from verimu.catalog.popularity import trial as T
 
 CANDIDATE = 90
 """Token-set similarity (0-100) of title keys, and of film keys, at or above which a
 recording is a candidate for a list entry (design §14.1 step 3)."""
-MATCHER_VERSION = "list-matcher-1"
+MATCHER_VERSION = "list-matcher-2"
+LIST_THRESHOLD = "P-15"
+"""The list-match threshold (product owner, 2026-12-24): the list rules (slice 8b) match at
+or above it. The exact rule keeps P-05, so no match it makes changes."""
+SPACED_FILM = 92
+"""Similarity (0-100) of film and album keys with the spaces removed ("Chit Chor" =
+"Chitchor"), for the list rules."""
+OLD_STYLE_LISTS = frozenset({"list_purani_filmon_ka_sangeet"})
+"""Lists written in the old ITRANS-like style ("mai.n", "meray")."""
+ANNOTATIONS = frozenset({
+    "femal", "mal", "f", "m", "solo", "duet", "sad", "hapy", "remiks", "version", "part",
+    "revival", "reprise", "revisit", "unpluged", "bonus", "slo", "fast", "trak", "dialog",
+    "instrumental", "titl", "i", "ii", "1", "2", "3"})
+"""Trailing words that mark a version, not the song (folded: female -> femal)."""
+_BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 
 
 @dataclass(frozen=True)
@@ -36,6 +52,8 @@ class Entry:
     film: str
     year: int | None
     problems: tuple[str, ...] = ()
+    credits: tuple[str, ...] = ()
+    """The entry's singers and music directors, as written; a tie-breaker only."""
 
 
 @dataclass
@@ -48,6 +66,12 @@ class Outcome:
     score: float | None = None
     candidates: list[tuple[int, float]] = field(default_factory=list)
     """(recording, score), best first."""
+    rule: str = ""
+    """For a match: exact (title and film keys at P-05), list (the list rules at P-15),
+    credits (the list rules, with singers or music directors picking the song) or family
+    (versions of one song on one film, counted for each)."""
+    recordings: tuple[int, ...] = ()
+    """Every recording the entry counts for: one, or one per song of a version family."""
 
 
 @dataclass
@@ -58,6 +82,8 @@ class Catalog:
     song_of: dict[int, int]
     originals: dict[int, int]
     """Song -> its original recording."""
+    credit_keys: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    """Recording -> comparison keys of its singers' and music directors' names."""
 
     def __post_init__(self) -> None:
         self.album_key = {a: key_of(n) for a, n in self.album_names.items()}
@@ -70,6 +96,18 @@ class Catalog:
             for w in set(k.split()):
                 if len(w) >= 3:
                     self._postings[w].add(a)
+        self._spaced_ids = sorted(self.album_key)
+        self._spaced = ["".join(self.album_key[a].split()) for a in self._spaced_ids]
+
+    def albums_spaced(self, film_key: str) -> list[tuple[int, float]]:
+        """Albums whose key, with spaces removed, scores at least SPACED_FILM against the
+        film's key with spaces removed."""
+        squashed = "".join(film_key.split())
+        if len(squashed) < 4:
+            return []
+        hits = process.extract(squashed, self._spaced, scorer=fuzz.ratio,
+                               score_cutoff=SPACED_FILM, limit=20)
+        return sorted((self._spaced_ids[i], score) for _, score, i in hits)
 
     def albums_like(self, film_key: str) -> list[tuple[int, float]]:
         """Albums whose name key scores at least CANDIDATE against `film_key`. Only albums
@@ -86,7 +124,23 @@ class Catalog:
         return out
 
 
-def match_entry(entry: Entry, cat: Catalog, threshold: float) -> Outcome:
+def match_entry(entry: Entry, cat: Catalog, threshold: float,
+                list_threshold: float | None = None) -> Outcome:
+    """The exact rule first, unchanged; the list rules (slice 8b) only for an entry it does
+    not match, so no earlier match is lost or moved. Without `list_threshold` only the
+    exact rule runs."""
+    out = match_exact(entry, cat, threshold)
+    if out.status in ("matched", "bad") or list_threshold is None:
+        return out
+    by_list = match_by_list_rules(entry, cat, list_threshold)
+    if by_list.status == "matched":
+        return by_list
+    # Neither matched: keep the more telling outcome (ambiguous, then weak, then unmatched).
+    rank = {"unmatched": 0, "weak": 1, "ambiguous": 2}
+    return by_list if rank[by_list.status] > rank[out.status] else out
+
+
+def match_exact(entry: Entry, cat: Catalog, threshold: float) -> Outcome:
     """Simple matcher (G-4): title key plus film key, year as the tie-breaker. An entry is
     matched only if every strong candidate (score >= threshold) is in one song, or the year
     picks out one song. Score = the lower of the title and film similarities, 0 to 1."""
@@ -119,11 +173,135 @@ def match_entry(entry: Entry, cat: Catalog, threshold: float) -> Outcome:
         return (-c[1], r.year != entry.year, cat.originals[cat.song_of[r.id]] != r.id, r.id)
 
     rid, score = min(strong, key=best)
-    return Outcome(entry, "matched", rid, score, candidates[:20])
+    return Outcome(entry, "matched", rid, score, candidates[:20], "exact", (rid,))
 
 
-def match_all(entries: list[Entry], cat: Catalog, threshold: float) -> list[Outcome]:
-    return [match_entry(e, cat, threshold) for e in sorted(entries, key=lambda e: e.record_id)]
+# --- List rules (slice 8b; product owner, 2026-12-24) ------------------------------------
+
+
+def strip_annotations(key: str) -> str:
+    """Drop trailing version words (female, part 2, remix, ...); one word always stays."""
+    words = key.split()
+    while len(words) > 1 and words[-1] in ANNOTATIONS:
+        words.pop()
+    return " ".join(words)
+
+
+def list_title_key(title: str, list_name: str) -> str:
+    """An entry title's key for the list rules: bracketed notes ("(F)", "(2)", "[sad
+    version]") and ellipses dropped; for old-style lists, "mai.n" -> "main" and a final
+    "-ay" -> "-e" ("meray" -> "mere"); then the usual key, without version words."""
+    t = _BRACKETS.sub(" ", title).replace("\u2026", " ").replace("...", " ")
+    if list_name in OLD_STYLE_LISTS:
+        t = re.sub(r"\.n", "n", t)
+        t = re.sub(r"(?<=[a-zA-Z]{2})ay\b", "e", t)
+    return strip_annotations(key_of(t))
+
+
+def opening_similarity(a: str, b: str) -> float:
+    """Similarity (0-100) of the shorter key with as many opening words of the longer one
+    ("dil dundt hai fir vahi" against "dil dundt hai fir vahi fursat ke rat din"). Needs at
+    least two words."""
+    wa, wb = a.split(), b.split()
+    n = min(len(wa), len(wb))
+    if n < 2:
+        return 0.0
+    return fuzz.ratio(" ".join(wa[:n]), " ".join(wb[:n]))
+
+
+def list_title_score(entry_key: str, rec: S.Rec) -> float:
+    """The list rules' title similarity (0-100): the whole title, its opening words, or the
+    opening words of the lyrics. Not token-set, so a short catalog title inside a long entry
+    title is not a match by itself."""
+    title = strip_annotations(rec.title_key or "")
+    score = max(fuzz.ratio(entry_key, title), opening_similarity(entry_key, title))
+    n = len(entry_key.split())
+    if n >= 3:
+        for lyrics in (rec.lyrics_roman, rec.lyrics_devanagari):
+            if lyrics:
+                score = max(score, fuzz.ratio(entry_key, " ".join(lyrics.split()[:n])))
+    return score
+
+
+def _credited(entry: Entry, rid: int, cat: Catalog) -> bool:
+    names = [k for k in (key_of(n) for n in entry.credits) if k]
+    return any(fuzz.token_set_ratio(a, b) >= CANDIDATE
+               for a in names for b in cat.credit_keys.get(rid, ()))
+
+
+def _family(strong: list[tuple[int, float]], cat: Catalog) -> bool:
+    """Versions of one song: all on one film, every title the other's opening or inside it
+    (male and female, part 1 and 2, solo and duet)."""
+    if len({cat.recs[r].album_id for r, _ in strong}) != 1:
+        return False
+    keys = [strip_annotations(cat.recs[r].title_key or "") for r, _ in strong]
+    return all(a in b or b in a or opening_similarity(a, b) >= CANDIDATE
+               for i, a in enumerate(keys) for b in keys[i + 1:])
+
+
+def match_by_list_rules(entry: Entry, cat: Catalog, list_threshold: float) -> Outcome:
+    """Slice 8b (design §14.1 step 3): cleaned titles, opening words and lyrics, films with
+    other spacing, the P-15 threshold; then year, credits and version families decide."""
+    entry_key, film_key = list_title_key(entry.title, entry.list), key_of(entry.film)
+    albums: dict[int, float] = {}
+    for a, score in [*cat.albums_like(film_key), *cat.albums_spaced(film_key)]:
+        albums[a] = max(score, albums.get(a, 0))
+    candidates = []
+    for album, film_score in sorted(albums.items()):
+        for rid in cat.recs_of_album[album]:
+            title_score = list_title_score(entry_key, cat.recs[rid])
+            if title_score >= CANDIDATE:
+                candidates.append((rid, round(min(title_score, film_score) / 100, 4)))
+    if not candidates:
+        return Outcome(entry, "unmatched")
+    candidates.sort(key=lambda c: (-c[1], c[0]))
+    strong = [c for c in candidates if c[1] >= list_threshold]
+    if not strong:
+        return Outcome(entry, "weak", candidates=candidates[:20])
+
+    def songs(cs: list[tuple[int, float]]) -> set[int]:
+        return {cat.song_of[r] for r, _ in cs}
+
+    rule = "list"
+    if len(songs(strong)) > 1 and entry.year is not None:
+        strong = [c for c in strong if cat.recs[c[0]].year == entry.year] or strong
+    if len(songs(strong)) > 1:
+        by_credits = [c for c in strong if _credited(entry, c[0], cat)]
+        if by_credits and len(songs(by_credits)) < len(songs(strong)):
+            strong, rule = by_credits, "credits"
+
+    def best(c: tuple[int, float]) -> tuple:
+        r = cat.recs[c[0]]
+        return (-c[1], r.year != entry.year, cat.originals[cat.song_of[r.id]] != r.id, r.id)
+
+    if len(songs(strong)) == 1:
+        rid, score = min(strong, key=best)
+        return Outcome(entry, "matched", rid, score, candidates[:20], rule, (rid,))
+    if _family(strong, cat):
+        per_song = {}
+        for c in sorted(strong, key=best):
+            per_song.setdefault(cat.song_of[c[0]], c)
+        picked = sorted(per_song.values(), key=best)
+        return Outcome(entry, "matched", picked[0][0], picked[0][1], candidates[:20],
+                       "family", tuple(sorted(r for r, _ in picked)))
+    return Outcome(entry, "ambiguous", candidates=candidates[:20])
+
+
+def match_all(entries: list[Entry], cat: Catalog, threshold: float,
+              list_threshold: float | None = None) -> list[Outcome]:
+    return [match_entry(e, cat, threshold, list_threshold)
+            for e in sorted(entries, key=lambda e: e.record_id)]
+
+
+def recording_credit_keys(conn: Connection, ids: list[int]) -> dict[int, tuple[str, ...]]:
+    """Recording -> comparison keys of its current singers and music directors."""
+    people: dict[int, set[int]] = defaultdict(set)
+    for fld in ("singers", "music_director"):
+        for r in T._current(conn, fld, ids):
+            people[r.entity_id] |= T._persons(r.value)
+    names = T._names(conn, "person", {p for ps in people.values() for p in ps})
+    return {rid: tuple(sorted({key_of(names[p]) for p in ps if isinstance(names.get(p), str)}))
+            for rid, ps in sorted(people.items())}
 
 
 # --- Segments ---------------------------------------------------------------------------
@@ -217,7 +395,9 @@ def entries_and_payloads(conn: Connection, snapshots: list[SnapshotSummary]
         .order_by(source_record.c.id))
     rows = rows.all()
     return ([Entry(rid, names[snap], key, p.get("title") or "", p.get("film") or "",
-                   p.get("year"), tuple(p.get("problems") or ()))
+                   p.get("year"), tuple(p.get("problems") or ()),
+                   tuple(n for col in ("singers", "music_director")
+                         for n in (p.get(col) or []) if isinstance(n, str)))
              for rid, snap, key, p in rows],
             {rid: p for rid, _, _, p in rows})
 
@@ -256,6 +436,8 @@ def outcome_counts(outcomes: list[Outcome]) -> dict[str, dict[str, int]]:
     for o in outcomes:
         per[o.entry.list]["entries"] += 1
         per[o.entry.list][o.status] += 1
-    return {name: {k: c[k] for k in ("entries", "matched", "ambiguous", "weak", "unmatched",
-                                      "bad")}
-            for name, c in sorted(per.items())}
+        if o.status == "matched":
+            per[o.entry.list][f"matched_{o.rule}"] += 1
+    keys = ("entries", "matched", "matched_exact", "matched_list", "matched_credits",
+            "matched_family", "ambiguous", "weak", "unmatched", "bad")
+    return {name: {k: c[k] for k in keys} for name, c in sorted(per.items())}
