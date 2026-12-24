@@ -89,10 +89,10 @@
     <label>Same citation for all attributes <input name="citation" value="{{ form.get('citation', '') }}"
       placeholder="e.g. film credits, HFGK vol. 4, an LP sleeve"></label>
     <label>Link (optional) <input name="citation_url" value="{{ form.get('citation_url', '') }}"></label>
-    <label>Justification (for an assertion)
-      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <label>How do you know? <span class="meta">(your sources, for a curator assertion)</span>
+      <textarea name="justification" rows="2" placeholder="e.g. Google results and the film's credits on YouTube">{{ form.get('justification', '') }}</textarea></label>
     <p class="hint">An attribute's own citation replaces the shared one for that attribute.
-      <i>Absent</i> needs evidence; a justification is enough. <i>Unknown</i> needs no evidence. Labels are text: they never add people or films to
+      <i>Absent</i> needs evidence; a <i>How do you know?</i> answer is enough. Put a note about one attribute, such as a song's mood, in that attribute's own box. <i>Unknown</i> needs no evidence. Labels are text: they never add people or films to
       the catalog and never change its values.</p>
   </fieldset>
   <p><button class="primary">Save all</button>

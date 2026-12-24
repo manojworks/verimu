@@ -57,7 +57,7 @@ class Evidence:
         if self.kind == "citation" and not self.citation.strip():
             raise DecisionError("A citation needs a description of the source.")
         if self.kind == "assertion" and not self.justification.strip():
-            raise DecisionError("A curator assertion needs a written justification.")
+            raise DecisionError("A curator assertion needs an answer to \"How do you know?\".")
         if self.kind == "none" and action != "unknown":
             raise DecisionError("Every action except mark unknown needs evidence: a citation "
                                 "or a curator assertion.")

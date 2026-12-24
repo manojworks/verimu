@@ -65,7 +65,7 @@
     <label><input type="radio" name="evidence_kind" value="assertion"
       {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion</label>
     <label>Source <input name="citation" value="{{ form.get('citation', 'YouTube search') }}"></label>
-    <label>Justification (for an assertion)
+    <label>How do you know? <span class="meta">(your sources, for a curator assertion)</span>
       <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
     <p class="hint">“Cannot tell” needs no evidence.</p>
   </fieldset>
