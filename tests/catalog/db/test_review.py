@@ -558,6 +558,12 @@ def test_upload_count_checks(client, engine):
     a = view_check_item(engine, "s1", 3_694)
     page = client.get(f"/items/{a}")
     assert page.status_code == 200 and "3,694" in page.text and "Search" in page.text
+    # The search link sits in the header, above the counted uploads and the instructions,
+    # so the curator need not scroll to it (curator feedback, 2026-12-24).
+    html = page.text
+    assert html.count("youtube.com/results?search_query=") == 1
+    assert html.index('id="youtube-search"') < html.index("The pipeline counted") \
+        < html.index("What to do.")
     assert "Upload count" in client.get("/?kind=view_check").text
 
     bad = client.post(f"/items/{a}/decide", data={"action": "enter", "views": "4.5M",

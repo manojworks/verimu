@@ -11,6 +11,9 @@
   <p class="meta">{{ song.album }}{% if song.year %} · {{ song.year }}{% endif %}
     {% if singers %} · {{ singers }}{% endif %}</p>
   <h2>How many YouTube views does this song have, across all its uploads?</h2>
+  <p class="search-top"><a class="button" id="youtube-search" target="_blank" rel="noopener"
+        href="https://www.youtube.com/results?search_query={{ query | urlencode }}">Search
+     YouTube for “{{ query }}”</a></p>
 </section>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <div class="cols">
@@ -26,9 +29,6 @@
       <td class="meta">{{ u.how }}</td></tr>{% endfor %}
   </table>
   {% else %}<p class="hint">No upload was found for this song.</p>{% endif %}
-  <p><a class="button" target="_blank" rel="noopener"
-        href="https://www.youtube.com/results?search_query={{ query | urlencode }}">Search
-     YouTube for “{{ query }}”</a></p>
   <div class="hint">
     <p><b>What to do.</b> Search YouTube for this song, also by its film and its singers.
     Count every upload of <b>this song</b>: official or fan uploads, other recordings of the
