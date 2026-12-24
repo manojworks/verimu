@@ -663,11 +663,10 @@ Covers FR-41 (priority score), FR-50, FR-51 and FR-52. Rewritten for the song un
   | settled (verified, absent, or provisionally accepted in a passed cohort) | 1.0 |
   | names matched to curator-confirmed persons only | 0.75 |
   | names matched to pipeline-proposed persons | 0.5 |
-  | agrees with a matched curated-list entry (title, film or year only; rule 7: ranking only) | 0.5 |
   | present, unchecked | 0.25 |
   | missing, unknown or disputed | 0 |
 
-  An attribute takes the highest weight that applies. All nine attributes count equally (product owner, 2026-12-24, an experiment to revisit after some songs are reviewed).
+  An attribute takes the highest weight that applies. A curated-list match is not a readiness state: it counts only in popularity (product owner, 2026-12-24). All nine attributes count equally (product owner, 2026-12-24, an experiment to revisit after some songs are reviewed).
 - **popularity** = the larger of log10(total views) ÷ 7, capped at 1, and 0.5 for each curated list the song is on, capped at 1;
 - **audio** = 1 if an audio recording is linked to the song, else 0 (0 for every song until the audio inventory exists; deferred to M4 or the end of Increment 1, spec open question 7);
 - **score** = P-12 weights × (readiness, popularity, audio). Starting weights 0.5, 0.3, 0.2.
