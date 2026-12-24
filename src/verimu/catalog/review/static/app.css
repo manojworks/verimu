@@ -67,3 +67,4 @@ table.labels .own-citation { margin-top: .25rem; font-size: .9em; }
 table.labels pre.lyrics { white-space: pre-wrap; max-height: 18rem; overflow-y: auto; font-family: inherit; margin: .3rem 0; }
 table.labels td.entry select { width: 100%; margin-bottom: .25rem; }
 .progress { margin: .4rem 0; }
+h1 .search-title { font-size: .9rem; font-weight: normal; vertical-align: middle; margin-left: .5rem; }

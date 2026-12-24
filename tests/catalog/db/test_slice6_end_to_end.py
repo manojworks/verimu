@@ -78,7 +78,8 @@ def test_slice6_end_to_end_is_reproducible(admin_url, tmp_path):
                 B.decide(conn, item, curator, {
                     **{f"action_{f.name}": "confirm" for f in B.FIELDS},
                     "action_lyricist": "unknown", "action_actors": "absent",
-                    "action_categories": "unknown", "action_lyrics": "unknown",
+                    "action_categories": "unknown", "action_lyrics_roman": "unknown",
+                    "action_lyrics_devanagari": "unknown",
                     "evidence_kind": "citation",
                     "citation": "HFGK"})
         with a.connect() as conn:

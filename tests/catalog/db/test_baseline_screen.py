@@ -3,6 +3,7 @@ AC-12; slice 6 review, product owner 2026-12-17 and 2026-12-18; nine attributes,
 product owner 2026-12-24)."""
 
 import re
+from urllib.parse import quote_plus
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,8 +69,9 @@ def test_screen_shows_all_nine_attributes_with_the_anchor_on_top(client, drawn):
     rows = re.findall(r'<tr class="label-row( anchor)?">\s*<th scope="row">([^<]+)</th>', page)
     assert rows == [(" anchor", "Title"), (" anchor", "Film / album"), ("", "Release year"),
                     ("", "Singers"), ("", "Music director"), ("", "Lyricist"),
-                    ("", "Actors"), ("", "Categories"), ("", "Lyrics")]
-    assert page.count('value="absent"') == 8 and "Save all nine" in page
+                    ("", "Actors"), ("", "Categories"), ("", "Lyrics (Roman)"),
+                    ("", "Lyrics (Devanagari)")]
+    assert page.count('value="absent"') == 9 and "Save all" in page
     assert page.index("Film / album") < page.index("Source values to check") \
         < page.index("Release year")
     with drawn.connect() as conn:
@@ -77,6 +79,23 @@ def test_screen_shows_all_nine_attributes_with_the_anchor_on_top(client, drawn):
                            .where(review_item.c.id == item)).scalar_one()
         year = B.shown_values(conn, rid)[2].text
     assert year and f">{year}" in page
+
+
+def test_google_search_for_the_title_sits_right_after_it(client, drawn):
+    """Product owner, 2026-12-24: a Google search for the song title, right after the
+    title, with the words joined by '+'."""
+    item = first_item(drawn)
+    page = client.get(f"/items/{item}").text
+    with drawn.connect() as conn:
+        rid = conn.execute(select(review_item.c.target["entity_id"].as_integer())
+                           .where(review_item.c.id == item)).scalar_one()
+        title = B.shown_values(conn, rid)[0].text
+    m = re.search(r'id="google-search"[^>]*\s+href="https://www\.google\.com/search\?q=([^"]+)"',
+                  page)
+    assert m and m.group(1) == quote_plus(title)
+    assert page.count('id="google-search"') == 1
+    assert page.index(f"{title}</a>") < page.index('id="google-search"') \
+        < page.index("first-line")
 
 
 def test_each_field_needs_evidence_except_unknown(client, drawn):
@@ -118,7 +137,7 @@ def test_labels_split_time_and_leave_the_catalog_unchanged(client, drawn):
                       value_release_year="1961", action_lyricist="unknown",
                       action_actors="absent", action_categories="correct",
                       value_categories="Sad", citation_categories="a lament for a lost love",
-                      action_lyrics="unknown")
+                      action_lyrics_roman="unknown", action_lyrics_devanagari="unknown")
     r = client.post(f"/items/{item}/decide", data=form, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/next"
     with drawn.connect() as conn:
@@ -134,7 +153,7 @@ def test_labels_split_time_and_leave_the_catalog_unchanged(client, drawn):
         assert conn.execute(select(review_item.c.state).where(review_item.c.id == item)
                             ).scalar_one() == "done"
     by = {f: (v, a, c) for f, v, a, c, _ in rows}
-    assert len(rows) == 9
+    assert len(rows) == 10
     assert by["actors"] == ({"absent": True}, "enter", "HFGK vol. 3")
     assert by["categories"] == ({"tags": ["Sad"]}, "enter", None)
     assert by["singers"] == ({"names": ["Geeta Dutt", "Nobody New", "Another Person"]},
@@ -142,7 +161,7 @@ def test_labels_split_time_and_leave_the_catalog_unchanged(client, drawn):
     assert by["release_year"] == (1961, "enter", "HFGK vol. 3")
     assert by["lyricist"][1:] == ("unknown", None)
     assert by["title"][1] == "accept" and by["title"][0]["text"]
-    assert sum(s for *_, s in rows) == 125 and max(s for *_, s in rows) == 14
+    assert sum(s for *_, s in rows) == 125 and max(s for *_, s in rows) == 13
     assert "1 of 20 done" in client.get("/").text
 
 
@@ -159,24 +178,25 @@ def test_confirm_needs_a_source_value():
 
 
 def test_confirmed_lyrics_are_tied_to_the_text_shown(client, drawn):
-    """Design §11.2: lyrics are checked in one script, for the right song and complete; a
+    """Design §11.2: lyrics are checked in each script, for the right song and complete; a
     confirmation records the script and a SHA-256 of the text the curator saw."""
     with drawn.connect() as conn:
         items = conn.execute(select(review_item.c.id, review_item.c.target)
                              .where(review_item.c.kind == "baseline")
                              .order_by(review_item.c.id)).all()
         with_lyrics = [(i, s) for i, t in items for s in B.shown_values(
-            conn, int(t["entity_id"])) if s.field.name == "lyrics" and s.text]
+            conn, int(t["entity_id"])) if s.field.kind == "lyrics" and s.text]
     if not with_lyrics:
         pytest.skip("no baseline record with lyrics in the fixture")
     item, lyrics = with_lyrics[0]
     page = client.get(f"/items/{item}").text
-    assert "<details>" in page and 'name="problem_lyrics"' in page
-    form = {**all_fields("unknown"), "action_lyrics": "confirm", "citation": "LP sleeve"}
+    name = lyrics.field.name
+    assert "<details>" in page and f'name="problem_{name}"' in page
+    form = {**all_fields("unknown"), f"action_{name}": "confirm", "citation": "LP sleeve"}
     r = client.post(f"/items/{item}/decide", data=form, follow_redirects=False)
     assert r.status_code == 303
     with drawn.connect() as conn:
         value = conn.execute(select(baseline_label.c.value)
-                             .where(baseline_label.c.field == "lyrics")).scalar_one()
+                             .where(baseline_label.c.field == name)).scalar_one()
     assert value == {"verdict": "right", "script": lyrics.script,
                      "sha256": B.text_sha256(lyrics.text)}

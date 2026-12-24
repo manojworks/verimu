@@ -26,14 +26,14 @@
     </td>
     <td class="entry">
       {% if f.kind == 'lyrics' %}
-      <select name="problem_lyrics" aria-label="Lyrics: what is wrong">
+      <select name="problem_{{ f.name }}" aria-label="{{ f.label }}: what is wrong">
         <option value="">What is wrong? (for a correction)</option>
         {% for k, label in lyrics_problems.items() %}
-        <option value="{{ k }}" {{ 'selected' if form.get('problem_lyrics') == k }}>{{ label }}</option>
+        <option value="{{ k }}" {{ 'selected' if form.get('problem_' + f.name) == k }}>{{ label }}</option>
         {% endfor %}
       </select>
-      <textarea name="value_lyrics" rows="3" placeholder="The right lyrics, in either script (optional)"
-        aria-label="Lyrics: the right text">{{ form.get('value_lyrics', '') }}</textarea>
+      <textarea name="value_{{ f.name }}" rows="3" placeholder="The right lyrics (optional)"
+        aria-label="{{ f.label }}: the right text">{{ form.get('value_' + f.name, '') }}</textarea>
       {% elif f.kind in ('names', 'tags') %}
       <textarea name="value_{{ f.name }}" rows="2" placeholder="{{ 'One name per line' if f.kind == 'names' else 'One category per line' }}"
         aria-label="{{ f.label }}: your value">{{ form.get('value_' + f.name, s.names | join('\n')) }}</textarea>
@@ -58,12 +58,15 @@
     {{ item.target.segment | replace('_', '-') }} · {{ item.target.decade }}</p>
   <div class="anchor-box">
     <h1><a href="/songs/{{ rid }}" target="_blank" rel="noopener">{{ song.title or '(no Roman title)' }}</a>
+      {% set google_q = song.title or song.title_devanagari %}
+      {% if google_q %}<a class="button search-title" id="google-search" target="_blank" rel="noopener"
+        href="https://www.google.com/search?q={{ google_q | urlencode | replace('%20', '+') }}">Google</a>{% endif %}
       <span class="deva">{{ song.title_devanagari }}</span></h1>
     <p><b>{{ song.album }}</b>{% if song.year %} · {{ song.year }}{% endif %}</p>
     {% if first_line %}<p class="first-line">“{{ first_line }}”</p>{% endif %}
   </div>
   <h2>Check each attribute against your own research: confirm it, correct it, mark it absent (the song has none), or mark it unknown.</h2>
-  <p class="hint">Lyrics: check one script for the right song and complete. Categories: correct only a category that clearly does not fit, or add one only if you are sure it applies.</p>
+  <p class="hint">Lyrics: check each script shown for the right song and complete; one right script is enough for the song. Categories: correct only a category that clearly does not fit, or add one only if you are sure it applies.</p>
 </section>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if item.state != 'open' %}
@@ -92,7 +95,7 @@
       <i>Absent</i> needs evidence; a justification is enough. <i>Unknown</i> needs no evidence. Labels are text: they never add people or films to
       the catalog and never change its values.</p>
   </fieldset>
-  <p><button class="primary">Save all nine</button>
+  <p><button class="primary">Save all</button>
      <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
 </form>
 {% endif %}

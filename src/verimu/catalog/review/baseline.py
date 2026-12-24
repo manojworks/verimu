@@ -7,9 +7,11 @@ and film, release year, singers, music director, lyricist, actors, categories an
 For each the curator confirms the shown value, corrects it, marks it absent (the song has
 none; not for the title, spec FR-15) or marks it unknown.
 
-- Title and lyrics need one script (FR-15): the Roman form is shown, else the Devanagari.
-- Lyrics are checked for being the right song and complete. A correction names the problem;
-  pasting the right text is optional.
+- The title needs one script (FR-15): the Roman form is shown, else the Devanagari.
+- Lyrics are shown and labelled in both scripts, one row each, so both texts are checked in
+  one visit (product owner, 2026-12-24). Each is checked for being the right song and
+  complete. A correction names the problem; pasting the right text is optional. The lyrics
+  attribute still needs only one script for golden (FR-15).
 - Categories are subjective. Only a category that clearly does not fit is an error, and a
   missing one is not, unless the curator is sure one applies; the curator's judgement, with a
   justification, is evidence (product owner, 2026-12-24).
@@ -42,7 +44,7 @@ class LabelField:
     name: str
     """The P-01 field name stored in `baseline_label.field`."""
     catalog_fields: tuple[str, ...]
-    """Catalog fields to show, first present wins (title and lyrics: Roman, else Devanagari)."""
+    """Catalog fields to show, first present wins (title: Roman, else Devanagari)."""
     label: str
     kind: str
     """text, year, names, tags or lyrics."""
@@ -65,8 +67,12 @@ FIELDS = (
     LabelField("lyricist", ("lyricist",), "Lyricist", "names", False),
     LabelField("actors", ("on_screen_performers",), "Actors", "names", False),
     LabelField("categories", ("categories",), "Categories", "tags", False, judgement=True),
-    LabelField("lyrics", ("lyrics_roman", "lyrics_devanagari"), "Lyrics", "lyrics", False),
+    LabelField("lyrics_roman", ("lyrics_roman",), "Lyrics (Roman)", "lyrics", False),
+    LabelField("lyrics_devanagari", ("lyrics_devanagari",), "Lyrics (Devanagari)", "lyrics",
+               False),
 )
+ATTRIBUTES = 9
+"""P-01's nine text attributes; lyrics take two rows, one per script."""
 ACTIONS = {"confirm": "accept", "correct": "enter", "absent": "enter", "unknown": "unknown"}
 LYRICS_PROBLEMS = {"wrong_song": "Wrong song", "incomplete": "Incomplete",
                    "bad_text": "Garbled or wrong words"}
@@ -181,8 +187,8 @@ def lyrics_value(s: Shown, action: str, problem: str, text: str) -> dict[str, An
     if action == "confirm":
         return {"verdict": "right", "script": s.script, "sha256": text_sha256(s.text)}
     if problem not in LYRICS_PROBLEMS:
-        raise DecisionError("Lyrics: choose what is wrong (wrong song, incomplete, or "
-                            "garbled or wrong words).")
+        raise DecisionError(f"{s.field.label}: choose what is wrong (wrong song, incomplete, "
+                            "or garbled or wrong words).")
     out: dict[str, Any] = {"verdict": "wrong", "problem": problem}
     if s.text:
         out |= {"script": s.script, "sha256": text_sha256(s.text)}
@@ -234,8 +240,8 @@ def parse(form: dict[str, str], shown: list[Shown]) -> list[FieldAnswer]:
         if action == "absent":
             value: Any = {"absent": True}
         elif f.kind == "lyrics":
-            value = lyrics_value(s, action, form.get("problem_lyrics", ""),
-                                 form.get("value_lyrics", ""))
+            value = lyrics_value(s, action, form.get(f"problem_{f.name}", ""),
+                                 form.get(f"value_{f.name}", ""))
         elif action == "confirm" and f.kind == "tags":
             value = {"tags": list(s.names)}
         elif action == "confirm":
@@ -254,7 +260,7 @@ def split_seconds(total: int, parts: int) -> list[int]:
 
 def decide(conn: Connection, item_id: int, curator_id: int, form: dict[str, str],
            timer_id: int | None = None) -> list[int]:
-    """Record a baseline record's nine labels. Raises DecisionError, writing nothing."""
+    """Record a baseline record's labels, one per row. Raises DecisionError, writing nothing."""
     item = conn.execute(select(review_item).where(review_item.c.id == item_id)
                         .with_for_update()).one_or_none()
     if item is None or item.kind != "baseline":

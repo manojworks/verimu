@@ -20,8 +20,11 @@ def shown(**over) -> list[B.Shown]:
         "lyricist": B.Shown(F["lyricist"], "Shailendra", ["Shailendra"]),
         "actors": B.Shown(F["actors"], ""),
         "categories": B.Shown(F["categories"], "Sad, Love", ["Sad", "Love, Lost"]),
-        "lyrics": B.Shown(F["lyrics"], "ajeeb dastan hai yeh\nkahan shuru kahan khatam",
-                          script="roman"),
+        "lyrics_roman": B.Shown(F["lyrics_roman"],
+                                "ajeeb dastan hai yeh\nkahan shuru kahan khatam",
+                                script="roman"),
+        "lyrics_devanagari": B.Shown(F["lyrics_devanagari"], "अजीब दास्ताँ है ये\nकहाँ शुरू",
+                                     script="devanagari"),
     }
     return [over.get(n, s) for n, s in base.items()]
 
@@ -34,10 +37,12 @@ def answers(**kw) -> dict[str, B.FieldAnswer]:
     return {a.field.name: a for a in B.parse(form(**kw), shown())}
 
 
-def test_nine_attributes_in_p01_order():
+def test_nine_attributes_in_p01_order_lyrics_in_both_scripts():
+    """P-01's nine attributes; lyrics take one row per script (product owner, 2026-12-24)."""
     assert [f.name for f in B.FIELDS] == [
         "title", "album", "release_year", "singers", "music_director", "lyricist",
-        "actors", "categories", "lyrics"]
+        "actors", "categories", "lyrics_roman", "lyrics_devanagari"]
+    assert B.ATTRIBUTES == 9
     assert [f.name for f in B.FIELDS if f.anchor] == ["title", "album"]
 
 
@@ -77,21 +82,27 @@ def test_categories_take_the_curators_judgement_as_evidence():
 def test_lyrics_confirmation_and_correction():
     """Design §11.2: one script, the right song and complete. A correction names the
     problem; the right text is optional and its script is detected."""
-    text = shown()[-1].text
-    a = answers(action_lyrics="confirm", citation="LP sleeve")
-    assert a["lyrics"].value == {"verdict": "right", "script": "roman",
-                                 "sha256": B.text_sha256(text)}
-    with pytest.raises(B.DecisionError, match="Lyrics: choose what is wrong"):
-        B.parse(form(action_lyrics="correct", citation="c"), shown())
-    a = answers(action_lyrics="correct", problem_lyrics="wrong_song",
-                value_lyrics="अजीब दास्ताँ है ये", citation="the film")
-    assert a["lyrics"].value == {"verdict": "wrong", "problem": "wrong_song",
-                                 "script": "roman", "sha256": B.text_sha256(text),
-                                 "text": "अजीब दास्ताँ है ये", "text_script": "devanagari"}
-    none_shown = shown(lyrics=B.Shown(F["lyrics"], ""))
+    roman, deva = shown()[-2].text, shown()[-1].text
+    a = answers(action_lyrics_roman="confirm", action_lyrics_devanagari="confirm",
+                citation="LP sleeve")
+    assert a["lyrics_roman"].value == {"verdict": "right", "script": "roman",
+                                       "sha256": B.text_sha256(roman)}
+    assert a["lyrics_devanagari"].value == {"verdict": "right", "script": "devanagari",
+                                            "sha256": B.text_sha256(deva)}
+    with pytest.raises(B.DecisionError, match=r"Lyrics \(Devanagari\): choose what is wrong"):
+        B.parse(form(action_lyrics_devanagari="correct", citation="c"), shown())
+    a = answers(action_lyrics_roman="correct", problem_lyrics_roman="wrong_song",
+                value_lyrics_roman="ajeeb daastaan hai ye", action_lyrics_devanagari="confirm",
+                citation="the film")
+    assert a["lyrics_roman"].value == {"verdict": "wrong", "problem": "wrong_song",
+                                       "script": "roman", "sha256": B.text_sha256(roman),
+                                       "text": "ajeeb daastaan hai ye", "text_script": "roman"}
+    assert a["lyrics_devanagari"].value["verdict"] == "right"
+    none_shown = shown(lyrics_devanagari=B.Shown(F["lyrics_devanagari"], ""))
     got = {a.field.name: a for a in B.parse(
-        form(action_lyrics="correct", problem_lyrics="incomplete", citation="c"), none_shown)}
-    assert got["lyrics"].value == {"verdict": "wrong", "problem": "incomplete"}
+        form(action_lyrics_devanagari="correct", problem_lyrics_devanagari="incomplete",
+             citation="c"), none_shown)}
+    assert got["lyrics_devanagari"].value == {"verdict": "wrong", "problem": "incomplete"}
 
 
 def test_title_label_records_its_script():
@@ -99,8 +110,9 @@ def test_title_label_records_its_script():
     assert a["title"].value == {"text": "अजीब दास्ताँ है ये", "script": "devanagari"}
 
 
-def test_title_and_lyrics_fall_back_to_devanagari(monkeypatch):
-    """FR-15: title and lyrics need one script; the Roman form is shown, else Devanagari."""
+def test_title_falls_back_to_devanagari_lyrics_shown_per_script(monkeypatch):
+    """FR-15: the title needs one script; the Roman form is shown, else Devanagari. Lyrics
+    are shown in each script the source has (product owner, 2026-12-24)."""
     values = {"title_devanagari": "अजीब दास्ताँ", "lyrics_roman": "",
               "lyrics_devanagari": "अजीब दास्ताँ है ये\nकहाँ शुरू"}
 
@@ -114,5 +126,7 @@ def test_title_and_lyrics_fall_back_to_devanagari(monkeypatch):
     monkeypatch.setattr(B.view, "names", lambda conn, et, ids: {})
     got = {s.field.name: s for s in B.shown_values(None, 1)}
     assert (got["title"].text, got["title"].script) == ("अजीब दास्ताँ", "devanagari")
-    assert got["lyrics"].script == "devanagari" and got["lyrics"].text.startswith("अजीब")
+    assert got["lyrics_roman"].text == ""
+    assert got["lyrics_devanagari"].script == "devanagari"
+    assert got["lyrics_devanagari"].text.startswith("अजीब")
     assert got["actors"].text == "" and got["categories"].names == []
