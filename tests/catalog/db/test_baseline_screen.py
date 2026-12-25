@@ -73,6 +73,8 @@ def test_screen_shows_all_nine_attributes_with_the_anchor_on_top(client, drawn):
                     ("", "Lyrics (Devanagari)")]
     assert page.count('value="absent"') == 9 and "Save all" in page
     assert "How do you know?" in page and "Justification" not in page  # 2026-12-24
+    assert 'id="how-used"' in page and "Nothing in the catalog changes when you save" in page
+    assert page.index('id="how-used"') < page.index('id="baseline-form"')
     assert page.index("Film / album") < page.index("Source values to check") \
         < page.index("Release year")
     with drawn.connect() as conn:

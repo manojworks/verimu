@@ -67,6 +67,15 @@
   </div>
   <h2>Check each attribute against your own research: confirm it, correct it, mark it absent (the song has none), or mark it unknown.</h2>
   <p class="hint">Lyrics: check each script shown for the right song and complete; one right script is enough for the song. Categories: correct only a category that clearly does not fit, or add one only if you are sure it applies.</p>
+  <details class="how-used" id="how-used"><summary>How your answers are used</summary>
+    <ul>
+      <li><b>What this measures.</b> Your answers measure how accurate the source data is, attribute by attribute, before any cleanup. Later cleanup is compared with this.</li>
+      <li><b>Confirm</b>: the value shown is right. <b>Correct</b>: it is wrong or missing; type the right value (to add a category, choose Correct and type it). <b>Absent</b>: the song truly has none (for example, no actors for a non-film song). <b>Unknown</b>: you could not verify it; no evidence needed.</li>
+      <li><b>Evidence.</b> Confirm, Correct and Absent each need a source: the shared citation, or your answer to <i>How do you know?</i>. An attribute's own box replaces it for that attribute.</li>
+      <li><b>Nothing in the catalog changes when you save.</b> Your answers are stored as labels. They can be applied to the song later, as your decisions. To fix the catalog now, use <i>Flag or correct</i> on the song's page (the title link).</li>
+      <li><b>Saved answers are final.</b> Check every row before you press Save all.</li>
+    </ul>
+  </details>
 </section>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if item.state != 'open' %}
