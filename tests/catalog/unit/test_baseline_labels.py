@@ -69,12 +69,13 @@ def test_categories_take_the_curators_judgement_as_evidence():
     justification is evidence. Confirm keeps the source tags whole."""
     a = answers(action_categories="correct", value_categories="Sad\nPhilosophical, Love",
                 citation_categories="the song asks what life means")
-    assert a["categories"].value == {"tags": ["Sad", "Philosophical", "Love"]}
+    assert a["categories"].value == {"tags": ["Love Songs", "Sad Songs",
+                                              "Philosophical Songs"]}
     assert a["categories"].evidence == B.Evidence(
         "assertion", justification="the song asks what life means")
     a = answers(action_categories="confirm", citation="HFGK")
     assert a["categories"].value == {"tags": ["Sad", "Love, Lost"]}
-    with pytest.raises(B.DecisionError, match="Categories: enter at least one category"):
+    with pytest.raises(B.DecisionError, match="Categories: tick or type at least one category"):
         B.parse(form(action_categories="correct", value_categories=" ", citation="c"),
                 shown())
 
@@ -130,3 +131,18 @@ def test_title_falls_back_to_devanagari_lyrics_shown_per_script(monkeypatch):
     assert got["lyrics_devanagari"].script == "devanagari"
     assert got["lyrics_devanagari"].text.startswith("अजीब")
     assert got["actors"].text == "" and got["categories"].names == []
+
+
+def test_categories_are_ticked_from_the_list_or_typed_when_new():
+    """Spec FR-25 (product owner, 2026-12-25): one or more ticked boxes, plus any typed
+    category the list lacks; everything goes under the list's names, in list order."""
+    a = answers(action_categories="correct", citation_categories="a bhajan",
+                tag_categories_4="Devotional Songs", tag_categories_0="Love Songs",
+                value_categories="Romantic, Wedding Night, Remix")
+    assert a["categories"].value == {"tags": ["Love Songs", "Devotional Songs",
+                                              "Remix Songs", "Wedding Night"]}
+    a = answers(action_categories="correct", citation_categories="j",
+                tag_categories_5="Sentimental Songs")
+    assert a["categories"].value == {"tags": ["Sentimental Songs"]}
+    with pytest.raises(B.DecisionError, match="Categories: tick or type"):
+        B.parse(form(action_categories="correct", citation="c"), shown())

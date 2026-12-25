@@ -130,3 +130,11 @@ sudo -n -u verimu bash -c 'mkdir -p -m 750 /var/lib/verimu/lists && setfacl -m u
 Write each seed into the plan's status table. The draws are never repeated; when a list is
 added later: `vc ingest lists`, `vc lists match`, `vc segment`, then
 `vc focus grow --reason "<list> added"`.
+
+## 5. Category list (slice 14)
+The category list is `config/categories.yaml` (design §6.1). After a pull that changes it:
+
+| Step | Command | Check |
+|---|---|---|
+| Rename | `vc categories` | values renamed, curator values kept, tags not on the list; a rerun says the categories already match |
+| Restart | `sudo systemctl restart verimu-curator` | the baseline screen shows the new list as tick boxes |

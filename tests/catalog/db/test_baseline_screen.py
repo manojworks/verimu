@@ -2,6 +2,7 @@
 AC-12; slice 6 review, product owner 2026-12-17 and 2026-12-18; nine attributes, slice 8a,
 product owner 2026-12-24)."""
 
+import html
 import re
 from urllib.parse import quote_plus
 
@@ -21,6 +22,7 @@ from verimu.catalog.model.tables import (
     review_item,
     review_timer,
 )
+from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.review import auth, view
 from verimu.catalog.review import baseline as B
 from verimu.catalog.review.app import create_app
@@ -85,6 +87,17 @@ def test_screen_shows_all_nine_attributes_with_the_anchor_on_top(client, drawn):
                            .where(review_item.c.id == item)).scalar_one()
         year = B.shown_values(conn, rid)[2].text
     assert year and f">{year}" in page
+
+
+def test_categories_are_tick_boxes_from_the_list(client, drawn):
+    """Spec FR-25 (product owner, 2026-12-25): the category list as tick boxes, the shown
+    categories ticked, the kept tags in their own group, and a box for a new category."""
+    page = client.get(f"/items/{first_item(drawn)}").text
+    boxes = re.findall(r'name="tag_categories_(\d+)" value="([^"]+)"', page)
+    vocab = category_list.load()
+    assert [html.unescape(v) for _, v in boxes][:len(vocab.names)] == list(vocab.names)
+    assert "Other tags" in page and "A category not on the list" in page
+    assert "Sentimental Songs" in page
 
 
 def test_google_search_for_the_title_sits_right_after_it(client, drawn):
@@ -161,7 +174,7 @@ def test_labels_split_time_and_leave_the_catalog_unchanged(client, drawn):
     by = {f: (v, a, c) for f, v, a, c, _ in rows}
     assert len(rows) == 10
     assert by["actors"] == ({"absent": True}, "enter", "HFGK vol. 3")
-    assert by["categories"] == ({"tags": ["Sad"]}, "enter", None)
+    assert by["categories"] == ({"tags": ["Sad Songs"]}, "enter", None)  # FR-25
     assert by["singers"] == ({"names": ["Geeta Dutt", "Nobody New", "Another Person"]},
                              "enter", "LP sleeve")
     assert by["release_year"] == (1961, "enter", "HFGK vol. 3")

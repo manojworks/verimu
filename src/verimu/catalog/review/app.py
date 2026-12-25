@@ -18,6 +18,7 @@ from sqlalchemy import Connection, Engine, select
 from starlette.middleware.sessions import SessionMiddleware
 
 from verimu.catalog.model.tables import source_record
+from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.review import auth, baseline, queue, timelog, view, viewcheck
 from verimu.catalog.review.decisions import (
     ACTIONS,
@@ -60,7 +61,8 @@ def create_app(engine: Engine, session_secret: str,
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(fields=RECORDING_FIELDS, Kind=Kind, actions=ACTIONS,
                                  album_types=ALBUM_TYPES, person_kinds=PERSON_KINDS,
-                                 kind_labels=queue.KIND_LABELS, record_kinds=RECORD_KINDS)
+                                 kind_labels=queue.KIND_LABELS, record_kinds=RECORD_KINDS,
+                                 category_list=category_list.load())
     raw_columns = raw_columns or {}
 
     @app.middleware("http")
@@ -449,7 +451,7 @@ def prefill(conn: Connection, fld: str | None, value: Any) -> dict[str, str]:
         return {"people": "\n".join(known.get(i, "") for i in ids),
                 "order_status": value.get("order_status", "unspecified")}
     if spec.kind is Kind.TAGS:
-        return {"value": ", ".join(value)}
+        return {"tags": [t for t in value if isinstance(t, str)]}
     return {"value": str(value)}
 
 
@@ -492,7 +494,8 @@ def parse_value(conn: Connection, fld: str | None, form: dict[str, str]) -> Any:
             raise DecisionError("A release year is a number such as 1964.")
         return int(raw.strip())
     if spec.kind is Kind.TAGS:
-        return [t.strip() for t in raw.split(",") if t.strip()]
+        return category_list.load().normalize(
+            baseline.ticked_tags(form, "tag_") + [t for t in raw.split(",") if t.strip()])
     if spec.kind is Kind.CHOICE:
         return raw.strip()
     if spec.kind in (Kind.TEXT, Kind.LONG_TEXT):

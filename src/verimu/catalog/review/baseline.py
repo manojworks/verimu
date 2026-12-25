@@ -12,6 +12,8 @@ none; not for the title, spec FR-15) or marks it unknown.
   one visit (product owner, 2026-12-24). Each is checked for being the right song and
   complete. A correction names the problem; pasting the right text is optional. The lyrics
   attribute still needs only one script for golden (FR-15).
+- Categories are ticked from the category list (spec FR-25; product owner, 2026-12-25), one
+  or more, or typed when the list lacks one; typed names are put under the list's names.
 - Categories are subjective. Only a category that clearly does not fit is an error, and a
   missing one is not, unless the curator is sure one applies; the curator's judgement, with a
   justification, is evidence (product owner, 2026-12-24).
@@ -41,6 +43,7 @@ from typing import Any
 from sqlalchemy import Connection, func, insert, select, update
 
 from verimu.catalog.model.tables import baseline_label, baseline_member, decision, review_item
+from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.review import timelog, view
 from verimu.catalog.review.decisions import DecisionError, Evidence, _insert_value
@@ -158,6 +161,13 @@ def split_tags(text: str) -> list[str]:
             if t.strip()]
 
 
+def ticked_tags(form: dict[str, str], prefix: str) -> list[str]:
+    """The ticked category boxes, in box order (spec FR-25)."""
+    boxes = sorted((int(k[len(prefix):]), v) for k, v in form.items()
+                   if k.startswith(prefix) and k[len(prefix):].isdigit())
+    return [v for _, v in boxes if v.strip()]
+
+
 def text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -165,10 +175,10 @@ def text_sha256(text: str) -> str:
 def label_value(f: LabelField, text: str) -> Any:
     """A label's stored value from the text shown or typed. Raises DecisionError."""
     if f.kind == "tags":
-        tags = split_tags(text)
+        tags = category_list.load().normalize(split_tags(text))
         if not tags:
-            raise DecisionError(f"{f.label}: enter at least one category, or mark them "
-                                "absent or unknown.")
+            raise DecisionError(f"{f.label}: tick or type at least one category, or mark "
+                                "them absent or unknown.")
         return {"tags": tags}
     if f.kind == "year":
         t = text.strip()
@@ -253,6 +263,9 @@ def parse(form: dict[str, str], shown: list[Shown]) -> list[FieldAnswer]:
             value = {"tags": list(s.names)}
         elif action == "confirm":
             value = label_value(f, "\n".join(s.names) if f.kind == "names" else s.text)
+        elif f.kind == "tags":
+            value = label_value(f, "\n".join(ticked_tags(form, f"tag_{f.name}_")
+                                              + split_tags(form.get(f"value_{f.name}", ""))))
         else:
             value = label_value(f, form.get(f"value_{f.name}", ""))
         answers.append(FieldAnswer(f, action, value, evidence))

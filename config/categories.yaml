@@ -1,0 +1,62 @@
+# The category list (spec FR-25, design §6.1). One list of names for curators and for users
+# of the golden data. Approved by the product owner on 2026-12-25; it may grow or be merged
+# later. Bump `version` on every change: each renamed value records the version it used, and
+# `verimu catalog categories` brings the catalog to the new version.
+#
+# Matching ignores case, extra spaces and a trailing "song" or "songs", so "Sad Song",
+# "sad songs" and "Sad" are one name. A tag on no list is kept as it is and reported.
+version: 1
+approved: product owner, 2026-12-25
+
+# Shown to curators as tick boxes, in this order. `from` lists the source tags (and the
+# curators' spellings) merged into the name.
+categories:
+  - name: Love Songs
+    from: [Romantic Songs, Love, Tareef Songs, Songs about Eyes, Moon Songs, Dream Songs]
+  - name: Sad Songs
+    from: [Dard Bhare Geet, Intezaar, Shikwa Shikayat Songs]
+  - name: Playful Songs
+    from: [Masti Bhare Geet, Ched Chad Songs, Roothna Manaana]
+  - name: Happy Songs
+    from: [Funny Songs, Parody Songs]
+  - name: Devotional Songs
+    from: [Religious Songs, Prayer]
+  - name: Sentimental Songs
+    from: []
+  - name: Dance and Party Songs
+    from: [Dance Songs, Party Songs, Disco Songs, Item Songs, Mujra Songs]
+  - name: Ghazals and Qawwalis
+    from: [Ghazals, Ghazal, Qawwalis, Qawwali]
+  - name: Classical (Raag Based)
+    from: [Raag Based Songs, Classical Songs]
+    # Every "Raga - <name>" tag (about 60). The source keeps the raga's name.
+    prefixes: [Raga]
+  - name: Folk Songs
+    from: []
+  - name: Patriotic and Motivational Songs
+    from: [Patriotic Songs, Motivational Songs]
+  - name: Philosophical Songs
+    from: []
+  - name: Occasion Songs
+    from: [Marriage Songs, Vidai (Doli) Songs, Holi Songs, Diwali Songs, Festival Songs,
+           New Year Songs, Rakhi (Bhai Behan) Songs, Birthday Songs]
+  - name: Children's Songs and Lullabies
+    from: [Songs for Kids, Lori Songs]
+  - name: Other Moods
+    from: [Seductive Songs, Sensual Songs, Haunting Songs, Suspense Songs, Sharabi Songs,
+           Rain Songs, Mausam Songs, Friendship Songs]
+
+# Kept as they are: not a mood, but shown to curators in their own group so they can be
+# corrected (product owner, 2026-12-25). "Remix Songs" also marks remixes for the focus
+# set (design §14.2), so it must stay.
+tags:
+  - Remix Songs
+  - Title Song
+  - Filmfare Awards Nominee
+  - Filmfare Awards Winner
+  - All Time Great
+  - Live Performance
+  - Unreleased Songs
+  - Instrumental Songs
+  - Pop Songs
+  - Rock Songs

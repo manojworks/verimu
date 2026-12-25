@@ -340,6 +340,17 @@ The comparison key is used only for matching and is never shown as a value (FR-2
 
 **Test data.** A curated list of known variants (`tests/catalog/fixtures/known_variants.txt`), built up from curator decisions, is a permanent regression test. For example: किशोर कुमार / Kishore Kumar / Kishor Kumar; लता मंगेशकर / Lata Mangeshkar / Lata Mangeshker; Shankar–Jaikishan / Shankar Jaikishen.
 
+### 6.1 Category list (spec FR-25)
+One list of category names, approved by the product owner on 2026-12-25 (slice 14).
+
+- **The list.** `config/categories.yaml`, versioned. Each category names the source tags merged into it; `prefixes` catches families such as every "Raga - …" tag. A second group, `tags`, is kept as it is: Remix Songs, Title Song, the Filmfare tags, All Time Great, Live Performance, Unreleased, Instrumental, Pop and Rock. They are not moods, but curators see them and may correct them (product owner, 2026-12-25).
+- **Version 1 (15 categories).** Love Songs; Sad Songs; Playful Songs; Happy Songs; Devotional Songs; Sentimental Songs (a separate category: the curator decides, product owner 2026-12-25); Dance and Party Songs; Ghazals and Qawwalis; Classical (Raag Based); Folk Songs; Patriotic and Motivational Songs; Philosophical Songs; Occasion Songs; Children's Songs and Lullabies; Other Moods. The file lists the source tags under each.
+- **Matching.** Case, extra spaces and a trailing "song" or "songs" do not matter, so "Sad Song", "sad songs" and "Sad" are one name. A tag on neither list is kept as typed.
+- **Order.** Categories in list order, then kept tags, then unknown tags.
+- **The stage.** `verimu catalog categories` renames each recording's current categories value. A changed value gets a new `proposed` value (method `category_list`, method version = list version) that supersedes it, with the old value's sources and the `subjective` check. Values set by a decision are never changed (FR-47). Rerunning with the same list writes nothing and records no run. The report lists tags not on the list, from the source and typed by curators, so the list can grow.
+- **The remix rule.** The focus set finds remixes by a category containing "remix" (§14.2). "Remix Songs" is a kept tag, so the rule sees the same recordings after renaming.
+- **A new list version.** Edit the file, bump `version`, rerun the stage, and restart the curator app (it reads the list at start).
+
 ## 7. Matching and entity resolution
 Covers FR-22, FR-23 and FR-24.
 
@@ -520,7 +531,7 @@ One screen per item, with no other tools needed (NFR-05):
   - **Lyrics in both scripts (product owner, 2026-12-24).** Lyrics take two rows, *Lyrics (Roman)* and *Lyrics (Devanagari)*, each with the same choices and its own label (`lyrics_roman`, `lyrics_devanagari`), so both texts are validated in one visit and never revisited. A script the source lacks shows *none in the source*.
   - **Absent** (not for the title) is stored as `{"absent": true}` with action `enter`, and needs evidence; a justification is enough (FR-43).
   - **Lyrics** are shown folded, with the first two lines. A confirmation stores the script and a SHA-256 of the text shown (`{"verdict": "right", ...}`). A correction names the problem (wrong song, incomplete, garbled or wrong words) and may carry the right text, whose script is detected.
-  - **Categories** are tags, one per line. The attribute's own box takes the curator's judgement, stored as a curator assertion. Only a category that clearly does not fit is an error; a missing category is an error only if the curator is sure one applies (product owner, 2026-12-24).
+  - **Categories** are tick boxes from the category list (§6.1; product owner, 2026-12-25): the categories, then the kept tags under *Other tags*, then any shown tag the list lacks. The shown categories start ticked. To correct, the curator changes the ticks, one or more, types any category the list lacks, and chooses Correct. Typed names go under the list's names. Before 2026-12-25 they were typed, one per line; the 13 labels saved then are compared through the list. The attribute's own box takes the curator's judgement, stored as a curator assertion. Only a category that clearly does not fit is an error; a missing category is an error only if the curator is sure one applies (product owner, 2026-12-24).
   - **How your answers are used (product owner, 2026-12-24).** A folded hint above the form tells the curator what each choice means, that Confirm, Correct and Absent need a source, that saving changes nothing in the catalog (labels are applied later; *Flag or correct* on the song page fixes it now), and that saved answers are final.
   - **Not a song (spec FR-16; product owner, 2026-12-25).** A *Not a song* button closes a record that is no song at all with one decision and the shared evidence. It writes the label `record_kind` = `{"not_a_song": true}` and the curator decision `record_kind` = `not_a_song` on the catalog. It is the one baseline answer that changes the catalog, since it decides about the record, not a value. A real song with bad data (for example the 370 records titled "List of songs", whose source pages are real songs) is corrected instead.
   - Showing the source values risks labels leaning toward them, which would make the baseline error rate read low. The report discloses that labels were made with the source values in view. If agreement with the source looks too high, the product owner revisits hiding the four fields.
@@ -610,6 +621,8 @@ The queue covers what the pipeline finds. The song page covers what the curator 
 - for each field, a link to its full history (NFR-01).
 
 **Is it a song? (spec FR-16).** The song page lists `record_kind` with the other fields ("A song (not reviewed)" when there is no value). *Flag or correct* on it marks a record *not a song*, or restores it, as an ordinary decision with evidence. A record that is not a song carries a notice at the top of its page.
+
+**Categories (spec FR-25).** Correcting categories on the item screen uses the same tick boxes as the baseline screen (§11.2), with the current categories ticked and a box for a new one.
 
 **Flag or correct.** Each field has a **Flag or correct** button. It creates a `review_item` of kind `curator_raised`:
 - band 1 if the field is a core field, otherwise band 5;

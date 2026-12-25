@@ -71,3 +71,8 @@ h1 .search-title { font-size: .9rem; font-weight: normal; vertical-align: middle
 details.how-used { margin: .5rem 0; font-size: .92rem; }
 details.how-used summary { cursor: pointer; color: var(--accent); }
 details.how-used ul { margin: .4rem 0 0 1.2rem; padding: 0; }
+.tag-boxes { columns: 2; column-gap: 1rem; margin-bottom: .25rem; }
+.tag-boxes label { display: block; break-inside: avoid; margin: .1rem 0; }
+.tag-boxes .tag-group { column-span: all; margin: .3rem 0 .1rem; }
+fieldset .tag-boxes input[type=checkbox],
+table.labels td.entry .tag-boxes input[type=checkbox] { width: auto; }

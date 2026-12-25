@@ -12,6 +12,7 @@ from verimu.catalog import db, stages
 from verimu.catalog.adapters import pg_source, survey, youtube_views
 from verimu.catalog.config import get_settings
 from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
+from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.popularity import collect
 from verimu.catalog.registry import parameters, sources
 from verimu.catalog.seed.mapping import MappingError, load_mapping
@@ -587,6 +588,30 @@ def seed() -> None:
         typer.secho(f"  skipped {reason}: {info['count']}", fg=typer.colors.YELLOW)
     for check, count in report["checks_failed"].items():
         typer.secho(f"  check failed {check}: {count}", fg=typer.colors.YELLOW)
+
+
+@app.command("categories")
+def categories(
+    path: Annotated[Path, typer.Option(help="The category list.")] = category_list.DEFAULT_PATH,
+) -> None:
+    """Rename categories to the category list's names (spec FR-25, design §6.1)."""
+    try:
+        vocabulary = category_list.load(path)
+    except (OSError, category_list.VocabularyError) as e:
+        _fail(str(e))
+    r = stages.categories(_app_engine(), vocabulary)
+    if r.get("unchanged"):
+        typer.echo(f"Categories already match list version {r['vocabulary_version']} "
+                   f"({r['values']} values).")
+    else:
+        typer.echo(f"List version {r['vocabulary_version']}: {r['renamed']} of {r['values']} "
+                   "values renamed.")
+    typer.echo(f"  curator values kept as they are: {r['curator_values_kept']}")
+    for what in ("source", "curator"):
+        tags = r[f"unknown_{what}_tags"]
+        if tags:
+            typer.secho(f"  {what} tags not on the list: " + ", ".join(
+                f"{t} ({n})" for t, n in tags.items()), fg=typer.colors.YELLOW)
 
 
 def _password() -> str:

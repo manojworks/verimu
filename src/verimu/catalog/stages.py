@@ -4,6 +4,7 @@ Each stage records a pipeline run (history/runs.py). The snapshot itself is writ
 transaction, so a failed ingest leaves no partial snapshot behind.
 """
 
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +25,13 @@ from verimu.catalog.history.snapshots import (
     take_snapshot,
 )
 from verimu.catalog.model.tables import (
+    baseline_label,
     baseline_member,
     baseline_sample,
     entity_origin,
+    field_value,
+    field_value_check,
+    field_value_source,
     focus_member,
     focus_set,
     popularity,
@@ -35,6 +40,7 @@ from verimu.catalog.model.tables import (
     source_record,
 )
 from verimu.catalog.model.tables import pipeline_run as run_table
+from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
@@ -701,4 +707,73 @@ def baseline_draw(catalog: Engine, seed: int) -> dict[str, Any]:
                            "segment_run": last[0], "records": len(chosen),
                            "per_segment_decade": {k: dict(sorted(v.items()))
                                                   for k, v in sorted(per.items())}})
+    return run.report
+
+
+def categories(catalog: Engine, vocabulary: category_list.Vocabulary) -> dict[str, Any]:
+    """Bring every recording's categories to the category list (spec FR-25, design §6.1).
+
+    A value whose tags the list renames gets a new proposed value under the list's names,
+    superseding it, with the same sources. A value set by a curator decision is never
+    changed (FR-47); its unknown tags are reported. Rerunning with the same list writes
+    nothing. Tags the list does not know, from the source or typed by curators, are
+    reported so the list can grow."""
+    newer = field_value.alias("newer")
+    with catalog.connect() as conn:
+        rows = conn.execute(
+            select(field_value.c.id, field_value.c.entity_id, field_value.c.value,
+                   field_value.c.decision_id)
+            .where(field_value.c.entity_type == "recording", field_value.c.field == "categories",
+                   ~select(newer.c.id).where(newer.c.supersedes_id == field_value.c.id).exists())
+            .order_by(field_value.c.entity_id)).all()
+        labels = conn.execute(select(baseline_label.c.value)
+                              .where(baseline_label.c.field == "categories")).scalars().all()
+    changes, unknown_source, unknown_curator = [], Counter(), Counter()
+    human = 0
+    for r in rows:
+        tags = r.value if isinstance(r.value, list) else []
+        if r.decision_id is not None:
+            human += 1
+            unknown_curator.update(vocabulary.unknown(tags))
+            continue
+        unknown_source.update(vocabulary.unknown(tags))
+        new = vocabulary.normalize(tags)
+        if new and new != tags:
+            changes.append((r.id, r.entity_id, new))
+    for v in labels:
+        if isinstance(v, dict):
+            unknown_curator.update(vocabulary.unknown(v.get("tags") or []))
+    report = {"vocabulary_version": vocabulary.version, "values": len(rows),
+              "renamed": len(changes), "curator_values_kept": human,
+              "unknown_source_tags": dict(unknown_source.most_common()),
+              "unknown_curator_tags": dict(unknown_curator.most_common())}
+    if not changes:
+        return {"unchanged": True, **report}
+    with pipeline_run(catalog, "categories") as run:
+        with catalog.begin() as conn:
+            for chunk in range(0, len(changes), 2000):
+                batch = changes[chunk:chunk + 2000]
+                ids = conn.execute(
+                    insert(field_value).returning(field_value.c.id,
+                                                  sort_by_parameter_order=True),
+                    [{"entity_type": "recording", "entity_id": rid, "field": "categories",
+                      "value": new, "status": "proposed", "method": category_list.METHOD,
+                      "method_version": str(vocabulary.version), "run_id": run.id,
+                      "supersedes_id": old} for old, rid, new in batch]).scalars().all()
+                old_to_new = {old: new_id for (old, _, _), new_id in zip(batch, ids,
+                                                                          strict=True)}
+                sources = conn.execute(
+                    select(field_value_source.c.field_value_id,
+                           field_value_source.c.source_record_id, field_value_source.c.role)
+                    .where(field_value_source.c.field_value_id.in_(list(old_to_new)))).all()
+                if sources:
+                    conn.execute(insert(field_value_source), [
+                        {"field_value_id": old_to_new[s.field_value_id],
+                         "source_record_id": s.source_record_id, "role": s.role}
+                        for s in sources])
+                conn.execute(insert(field_value_check), [
+                    {"field_value_id": i, "check_name": "subjective",
+                     "result": "not_checkable", "evidence": {}, "run_id": run.id}
+                    for i in ids])
+        run.report.update(report)
     return run.report

@@ -1,0 +1,13 @@
+{# Category tick boxes (spec FR-25): the category list, then the kept tags and any current
+   tag the list does not know. Box i is named prefix ~ i; its value is the name. #}
+{% macro category_boxes(prefix, current, form, submitted) %}
+{% set known = category_list.names | list %}
+{% set choices = known + (current | reject('in', known) | list) %}
+<div class="tag-boxes">
+  {% for c in choices %}
+  {% if loop.index0 == category_list.categories | length %}<p class="meta tag-group">Other tags</p>{% endif %}
+  <label><input type="checkbox" name="{{ prefix }}{{ loop.index0 }}" value="{{ c }}"
+    {{ 'checked' if (form.get(prefix ~ loop.index0) == c if submitted else c in current) }}> {{ c }}</label>
+  {% endfor %}
+</div>
+{% endmacro %}
