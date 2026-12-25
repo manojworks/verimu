@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from rapidfuzz import fuzz
-from sqlalchemy import Connection, and_, func, or_, select, text
+from sqlalchemy import Connection, and_, cast, func, literal, or_, select, text
+from sqlalchemy.dialects.postgresql import JSONB
 
 from verimu.catalog.model.tables import (
     comparison_key,
@@ -21,7 +22,7 @@ from verimu.catalog.model.tables import (
 )
 from verimu.catalog.normalize import KEY_VERSION
 from verimu.catalog.normalize import comparison_key as make_key
-from verimu.catalog.review.fields import RECORDING_FIELDS, Kind
+from verimu.catalog.review.fields import RECORD_KINDS, RECORDING_FIELDS, Kind
 
 CANDIDATE_SCORE = 0.8
 """How close a name must be to be offered as the same person or album (token-sort ratio)."""
@@ -78,7 +79,21 @@ def display(conn: Connection, fld: str, value: Any) -> str:
         return text_ + ("" if value.get("order_status") != "credited" else " (credited order)")
     if kind is Kind.TAGS:
         return ", ".join(value)
+    if kind is Kind.CHOICE:
+        return RECORD_KINDS.get(value, str(value))
     return str(value)
+
+
+def not_songs(conn: Connection, ids: list[int] | None = None) -> set[int]:
+    """Recordings whose current `record_kind` is *not a song* (product owner, 2026-12-25)."""
+    newer = field_value.alias("newer")
+    q = select(field_value.c.entity_id).where(
+        field_value.c.entity_type == "recording", field_value.c.field == "record_kind",
+        field_value.c.value == cast(literal("\"not_a_song\""), JSONB),
+        ~select(newer.c.id).where(newer.c.supersedes_id == field_value.c.id).exists())
+    if ids is not None:
+        q = q.where(field_value.c.entity_id.in_(ids))
+    return set(conn.execute(q).scalars())
 
 
 def person_ids(value: Any) -> list[int]:

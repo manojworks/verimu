@@ -18,6 +18,14 @@ none; not for the title, spec FR-15) or marks it unknown.
 - An absent label is stored as `{"absent": true}` (design §5.2) with action `enter`, and
   needs evidence like a correction; a justification is enough (FR-43).
 
+*Not a song* (product owner, 2026-12-25): a record that is no song at all (a list page, an
+empty record, a stub) is closed with one decision, with the shared evidence. It writes one
+label, `record_kind` = `{"not_a_song": true}`, so the baseline reports the share of such
+records, and the curator decision `record_kind` = `not_a_song` on the catalog, which leaves
+the record out of focus-set versions, grading and the export. It is the one baseline answer
+that changes the catalog, because it is a decision about the record, not a label of a value.
+A real song with bad data is not this: its attributes are corrected.
+
 Each field gets one `decision` and one `baseline_label`. Labels are text: they never create
 a person or album and never change a catalog value (spec FR-60; product owner, 2026-12-18).
 One shared citation fills every field's evidence; a field may give its own (2026-12-17).
@@ -35,7 +43,7 @@ from sqlalchemy import Connection, func, insert, select, update
 from verimu.catalog.model.tables import baseline_label, baseline_member, decision, review_item
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.review import timelog, view
-from verimu.catalog.review.decisions import DecisionError, Evidence
+from verimu.catalog.review.decisions import DecisionError, Evidence, _insert_value
 from verimu.catalog.review.fields import YEAR_RANGE
 
 
@@ -209,8 +217,7 @@ class FieldAnswer:
 
 def parse(form: dict[str, str], shown: list[Shown]) -> list[FieldAnswer]:
     """Every field's answer from the form, checked. Raises DecisionError."""
-    shared = Evidence(form.get("evidence_kind") or "citation", form.get("citation", ""),
-                      form.get("citation_url", ""), form.get("justification", ""))
+    shared = _shared_evidence(form)
     missing = [s.field.label for s in shown if form.get(f"action_{s.field.name}") not in ACTIONS]
     if missing:
         raise DecisionError(f"{', '.join(missing)}: choose confirm, correct, absent or unknown.")
@@ -258,6 +265,41 @@ def split_seconds(total: int, parts: int) -> list[int]:
     return [base + (1 if i < extra else 0) for i in range(parts)]
 
 
+def _shared_evidence(form: dict[str, str]) -> Evidence:
+    return Evidence(form.get("evidence_kind") or "citation", form.get("citation", ""),
+                    form.get("citation_url", ""), form.get("justification", ""))
+
+
+def _check_not_a_song(form: dict[str, str]) -> Evidence:
+    """*Not a song* needs evidence, from the shared box. Raises DecisionError."""
+    evidence = _shared_evidence(form)
+    try:
+        evidence.check("enter")
+    except DecisionError as e:
+        raise DecisionError(f"Not a song: {e} Use the shared evidence box below.") from None
+    return evidence
+
+
+def _not_a_song(conn: Connection, item_id: int, member, curator_id: int,
+                form: dict[str, str], seconds: int, capped: bool, single: bool) -> int:
+    evidence = _check_not_a_song(form)
+    decision_id = conn.execute(insert(decision).values(
+        review_item_id=item_id, curator_id=curator_id, action="enter",
+        evidence_kind=evidence.kind, citation=evidence.citation.strip() or None,
+        citation_url=evidence.citation_url.strip() or None,
+        justification=evidence.justification.strip() or None, seconds_spent=seconds,
+        seconds_capped=capped, single_reviewer=single,
+    ).returning(decision.c.id)).scalar_one()
+    conn.execute(insert(baseline_label).values(
+        sample_id=member.sample_id, recording_id=member.recording_id, field="record_kind",
+        value={"not_a_song": True}, decision_id=decision_id))
+    current = view.current_value(conn, "recording", member.recording_id, "record_kind")
+    _insert_value(conn, entity_type="recording", entity_id=member.recording_id,
+                  fld="record_kind", value="not_a_song", status="verified",
+                  decision_id=decision_id, supersedes=current.id if current else None)
+    return decision_id
+
+
 def decide(conn: Connection, item_id: int, curator_id: int, form: dict[str, str],
            timer_id: int | None = None) -> list[int]:
     """Record a baseline record's labels, one per row. Raises DecisionError, writing nothing."""
@@ -269,7 +311,12 @@ def decide(conn: Connection, item_id: int, curator_id: int, form: dict[str, str]
         raise DecisionError("This item has already been decided.")
     member = conn.execute(select(baseline_member).where(
         baseline_member.c.review_item_id == item_id)).one()
-    answers = parse(form, shown_values(conn, member.recording_id))
+    not_a_song = form.get("not_a_song") == "1"
+    if not_a_song:
+        _check_not_a_song(form)  # before anything is written
+        answers: list[FieldAnswer] = []
+    else:
+        answers = parse(form, shown_values(conn, member.recording_id))
 
     seconds, capped = 0, False
     if timer_id is not None:
@@ -278,6 +325,14 @@ def decide(conn: Connection, item_id: int, curator_id: int, form: dict[str, str]
             seconds, capped = timed
     _, params = current_parameter_set(conn)
     single = not params.get("second_review_enabled", False)
+    if not_a_song:
+        decision_id = _not_a_song(conn, item_id, member, curator_id, form, seconds, capped,
+                                  single)
+        if timer_id is not None:
+            timelog.attach(conn, timer_id, decision_id)
+        conn.execute(update(review_item).where(review_item.c.id == item_id)
+                     .values(state="done", closed_at=func.now()))
+        return [decision_id]
     ids = []
     for a, share in zip(answers, split_seconds(seconds, len(answers)), strict=True):
         e = a.evidence

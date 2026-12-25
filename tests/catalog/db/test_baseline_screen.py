@@ -12,13 +12,16 @@ from sqlalchemy import func, select, text, update
 from verimu.catalog import stages
 from verimu.catalog.model.tables import (
     baseline_label,
+    baseline_member,
     decision,
     field_value,
+    focus_member,
+    focus_set,
     person,
     review_item,
     review_timer,
 )
-from verimu.catalog.review import auth
+from verimu.catalog.review import auth, view
 from verimu.catalog.review import baseline as B
 from verimu.catalog.review.app import create_app
 
@@ -203,3 +206,63 @@ def test_confirmed_lyrics_are_tied_to_the_text_shown(client, drawn):
                              .where(baseline_label.c.field == name)).scalar_one()
     assert value == {"verdict": "right", "script": lyrics.script,
                      "sha256": B.text_sha256(lyrics.text)}
+
+
+def test_not_a_song_closes_the_record_and_leaves_the_focus_set(client, drawn):
+    """Product owner, 2026-12-25: a record that is no song at all is closed with one
+    decision and the shared evidence. It is labelled for the baseline, decided on the catalog
+    (`record_kind`), left out of the next focus-set version, and can be restored."""
+    item = first_item(drawn)
+    with drawn.connect() as conn:
+        rid = conn.execute(select(baseline_member.c.recording_id)
+                           .where(baseline_member.c.review_item_id == item)).scalar_one()
+        fields_before = conn.execute(select(func.count()).select_from(field_value)
+                                     .where(field_value.c.entity_id == rid)).scalar_one()
+    page = client.get(f"/items/{item}").text
+    assert 'id="not-a-song"' in page and "Not a song." in page
+    r = client.post(f"/items/{item}/decide", data={"not_a_song": "1"})
+    assert r.status_code == 422 and "Not a song: A citation needs" in r.text
+    r = client.post(f"/items/{item}/decide", follow_redirects=False, data={
+        "not_a_song": "1", "evidence_kind": "assertion",
+        "justification": "The source page is an album index, not one song"})
+    assert r.status_code == 303
+    with drawn.connect() as conn:
+        labels = conn.execute(select(baseline_label.c.field, baseline_label.c.value)).all()
+        assert labels == [("record_kind", {"not_a_song": True})]
+        decided = conn.execute(select(decision.c.action, decision.c.evidence_kind)).all()
+        assert decided == [("enter", "assertion")]
+        kind = view.current_value(conn, "recording", rid, "record_kind")
+        assert (kind.value, kind.status, kind.decision_id is not None) == \
+            ("not_a_song", "verified", True)
+        assert conn.execute(select(func.count()).select_from(field_value)
+                            .where(field_value.c.entity_id == rid)).scalar_one() \
+            == fields_before + 1
+        assert conn.execute(select(review_item.c.state).where(review_item.c.id == item)
+                            ).scalar_one() == "done"
+        assert view.not_songs(conn) == {rid}
+    assert 'id="not-a-song"' in client.get(f"/songs/{rid}").text
+
+    report = stages.focus_grow(drawn, "not a song removed")
+    assert report["version"] == 2 and report["removed_not_songs"] == 1
+    with drawn.connect() as conn:
+        v2 = conn.execute(select(focus_set.c.id).where(focus_set.c.version == 2)).scalar_one()
+        assert rid not in set(conn.execute(select(focus_member.c.recording_id)
+                                           .where(focus_member.c.focus_set_id == v2)).scalars())
+
+    # Restored from the song page: Flag or correct on "Is it a song?".
+    r = client.post(f"/songs/{rid}/flag", data={"field": "record_kind"}, follow_redirects=False)
+    restore = r.headers["location"]
+    page = client.get(restore).text
+    assert 'name="value" value="song"' in page and 'name="value" value="not_a_song"' in page
+    item2 = int(re.search(r"/items/(\d+)", restore).group(1))
+    r = client.post(f"/items/{item2}/decide", follow_redirects=False, data={
+        "action": "enter", "value": "song", "evidence_kind": "citation",
+        "citation": "Film credits on YouTube"})
+    assert r.status_code == 303
+    with drawn.connect() as conn:
+        assert view.not_songs(conn) == set()
+        history = conn.execute(select(field_value.c.value).where(
+            field_value.c.entity_id == rid, field_value.c.field == "record_kind")
+            .order_by(field_value.c.id)).scalars().all()
+    assert history == ["not_a_song", "song"]
+    assert 'id="not-a-song"' not in client.get(f"/songs/{rid}").text

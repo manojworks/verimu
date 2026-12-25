@@ -46,6 +46,15 @@ def test_growth_never_removes_a_member():
     assert after == {1: "popular", 2: "popular", 10: "drawn"}
 
 
+def test_growth_removes_only_records_that_are_not_songs():
+    """Product owner, 2026-12-25: a record a curator decided is not a song leaves the next
+    version and is never added."""
+    before = {1: "popular", 10: "drawn"}
+    after = F.grow(before, [C(2, "popular", "1950s"), C(3, "popular", "1950s")],
+                   frozenset({10, 3}))
+    assert after == {1: "popular", 2: "popular"}
+
+
 def test_baseline_split_is_exact_and_proportional_within_segment():
     members = ([C(i, "popular", "1960s" if i < 70 else "1970s") for i in range(100)]
                + [C(i, "long_tail", "1950s" if i < 150 else "unknown") for i in range(100, 200)])

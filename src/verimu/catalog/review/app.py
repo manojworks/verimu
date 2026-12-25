@@ -31,6 +31,7 @@ from verimu.catalog.review.decisions import (
 from verimu.catalog.review.fields import (
     ALBUM_TYPES,
     PERSON_KINDS,
+    RECORD_KINDS,
     RECORDING_FIELDS,
     Kind,
 )
@@ -59,7 +60,7 @@ def create_app(engine: Engine, session_secret: str,
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(fields=RECORDING_FIELDS, Kind=Kind, actions=ACTIONS,
                                  album_types=ALBUM_TYPES, person_kinds=PERSON_KINDS,
-                                 kind_labels=queue.KIND_LABELS)
+                                 kind_labels=queue.KIND_LABELS, record_kinds=RECORD_KINDS)
     raw_columns = raw_columns or {}
 
     @app.middleware("http")
@@ -354,7 +355,7 @@ def create_app(engine: Engine, session_secret: str,
                                       [i for ids in people.values() for i in ids])
             return page(request, conn, "song.html", cur, rid=rid, song=song_line(conn, rid),
                         rows=rows, open_items=open_items, people=people,
-                        person_names=person_names,
+                        person_names=person_names, not_a_song=rid in view.not_songs(conn, [rid]),
                         album_id=album_value.value["album_id"] if album_value
                         and album_value.value else None,
                         source_key=view.source_key_of(conn, rid))
@@ -492,6 +493,8 @@ def parse_value(conn: Connection, fld: str | None, form: dict[str, str]) -> Any:
         return int(raw.strip())
     if spec.kind is Kind.TAGS:
         return [t.strip() for t in raw.split(",") if t.strip()]
+    if spec.kind is Kind.CHOICE:
+        return raw.strip()
     if spec.kind in (Kind.TEXT, Kind.LONG_TEXT):
         return raw
     if spec.kind is Kind.ALBUM:

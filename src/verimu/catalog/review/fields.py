@@ -11,6 +11,7 @@ class Kind(StrEnum):
     ALBUM = "album"        # {"album_id": id}
     CREDITS = "credits"    # {"persons": [ids], "order_status": ...}
     TAGS = "tags"          # ["tag", ...]
+    CHOICE = "choice"      # one of FieldSpec.choices
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class FieldSpec:
     label: str
     kind: Kind
     core: bool
+    choices: tuple[str, ...] = ()
 
 
 RECORDING_FIELDS: dict[str, FieldSpec] = {f.name: f for f in (
@@ -34,7 +36,15 @@ RECORDING_FIELDS: dict[str, FieldSpec] = {f.name: f for f in (
     FieldSpec("lyrics_devanagari", "Lyrics (Devanagari)", Kind.LONG_TEXT, False),
     FieldSpec("categories", "Categories (subjective)", Kind.TAGS, False),
     FieldSpec("source_page", "Scraped from", Kind.TEXT, False),
+    FieldSpec("record_kind", "Is it a song?", Kind.CHOICE, False,
+              choices=("song", "not_a_song")),
 )}
+
+RECORD_KINDS = {"song": "A song", "not_a_song": "Not a song"}
+"""`record_kind` (product owner, 2026-12-25): a curator may decide, with evidence, that a
+record is not a song (a list page, an empty record, a stub). No value means a song. A record
+that is not a song is left out of focus-set versions, grading and the export; nothing is
+deleted, and a later decision can restore it."""
 
 ALBUM_TYPES = ("film_soundtrack", "non_film_album", "single")
 PERSON_KINDS = ("individual", "group")

@@ -73,6 +73,7 @@
       <li><b>Confirm</b>: the value shown is right. <b>Correct</b>: it is wrong or missing; type the right value (to add a category, choose Correct and type it). <b>Absent</b>: the song truly has none (for example, no actors for a non-film song). <b>Unknown</b>: you could not verify it; no evidence needed.</li>
       <li><b>Evidence.</b> Confirm, Correct and Absent each need a source: the shared citation, or your answer to <i>How do you know?</i>. An attribute's own box replaces it for that attribute.</li>
       <li><b>Nothing in the catalog changes when you save.</b> Your answers are stored as labels. They can be applied to the song later, as your decisions. To fix the catalog now, use <i>Flag or correct</i> on the song's page (the title link).</li>
+      <li><b>Not a song.</b> Only for a record that is no song at all (a list page, an empty record, a stub). It needs evidence in the shared box, closes the record without the rows, and leaves it out of the focus set, grading and the export. Nothing is deleted. A real song with bad data, such as a title “List of songs” on a real song’s page, is a song: correct its attributes instead.</li>
       <li><b>Saved answers are final.</b> Check every row before you press Save all.</li>
     </ul>
   </details>
@@ -105,6 +106,8 @@
       the catalog and never change its values.</p>
   </fieldset>
   <p><button class="primary">Save all</button>
+     <button name="not_a_song" value="1" id="not-a-song"
+       title="Only for a record that is no song at all: a list page, an empty record, a stub">Not a song</button>
      <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
 </form>
 {% endif %}

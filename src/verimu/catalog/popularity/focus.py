@@ -75,12 +75,16 @@ def draw_focus(candidates: list[Candidate], size: int, seed: int) -> FocusDraw:
     return FocusDraw(dict(sorted(members.items())), quotas, len(popular), len(drawn))
 
 
-def grow(previous: dict[int, str], candidates: list[Candidate]) -> dict[int, str]:
+def grow(previous: dict[int, str], candidates: list[Candidate],
+         not_songs: frozenset[int] = frozenset()) -> dict[int, str]:
     """A new version (FR-06): every earlier member, plus popular candidates not yet in.
-    Nothing is removed."""
+    The only members removed are records a curator decided are not songs (product owner,
+    2026-12-25)."""
+    kept = {r: why for r, why in previous.items() if r not in not_songs}
     added = {c.recording: "popular" for c in candidates
-             if c.segment == "popular" and c.recording not in previous}
-    return dict(sorted((previous | added).items()))
+             if c.segment == "popular" and c.recording not in previous
+             and c.recording not in not_songs}
+    return dict(sorted((kept | added).items()))
 
 
 def draw_baseline(members: list[Candidate], sizes: dict[str, int], seed: int

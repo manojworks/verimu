@@ -46,7 +46,7 @@ The existing collection holds about 70,000 recordings, seven times the 10,000 fi
   - **Baseline and audits** draw only from focus recordings (FR-44, FR-60). An audit result applies only to the focus members of a cohort. A provisionally accepted value outside the focus set counts as unaudited, so it cannot make a song golden (FR-50) or be labelled verified (FR-52).
   - **Reporting** describes the focus set, and shows coverage for the whole collection (FR-64).
   - **Export** includes the whole collection, with each recording marked as in or outside the focus set (FR-53).
-  - **Changes:** the product owner can enlarge the focus set. Every change is recorded with its date, rules and reason. Recordings are not removed from the focus set in this increment.
+  - **Changes:** the product owner can enlarge the focus set. Every change is recorded with its date, rules and reason. Recordings are not removed from the focus set in this increment, except records a curator decided are not songs (FR-16).
 
 ## 2. Glossary
 
@@ -166,6 +166,10 @@ Entities:
 - **FR-13** Merges of duplicate recordings, albums or people are reversible. Undoing a merge restores the prior records and their field histories.
 - **FR-14** Original source spellings are always kept as aliases or source values, even when a canonical form is chosen.
 - **FR-15** Every text attribute except the title may legitimately not exist for a song: an instrumental piece has no singers, lyricist or lyrics; a non-film song has no actors. A song is never held back for lacking an attribute it does not have, once a curator has marked it **absent** (FR-11, FR-43). The title always exists. Title and lyrics are each satisfied by **one script**, Roman or Devanagari; the other script is welcome but never required (product owner, 2026-12-23). A lyrics check that is *not checkable* (FR-32) does not hold a song back (FR-50). *(Until 2026-12-23: lyrics and on-screen performers were optional and never counted.)*
+- **FR-16** **Not a song** (product owner, 2026-12-25). A curator may decide, with evidence, that a record is no song at all: a list page, an empty record, a stub. The decision is the attribute *Is it a song?* (`record_kind`); no value means a song.
+  - A record that is not a song is left out of later focus-set versions, grading and the export. Nothing is deleted: the source stays read-only, the decision is kept in the history, and a later decision restores the record.
+  - A real song with bad data is a song: its attributes are corrected instead.
+  - In the baseline (FR-60), such a record stays in the sample as an outcome. The share of records that are not songs is reported; they count toward no attribute's error rate (FR-61), and no replacement is drawn.
 
 ## 6. Functional requirements: pipeline
 

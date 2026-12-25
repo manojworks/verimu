@@ -104,6 +104,14 @@
           <select name="kind_{{ i }}">{% for k in person_kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
       </div>
     {% endfor %}
+  {% elif spec.kind == Kind.CHOICE %}
+    {% for c in spec.choices %}
+    <label><input type="radio" name="value" value="{{ c }}" {{ 'checked' if val('value') == c }}>
+      {{ record_kinds.get(c, c) }}</label>
+    {% endfor %}
+    {% if spec.name == 'record_kind' %}<p class="hint">Choose <i>Not a song</i> only for a record that is no song at all
+      (a list page, an empty record, a stub). A real song with bad data stays a song: correct its attributes instead.
+      A record that is not a song is left out of the focus set, grading and the export; nothing is deleted.</p>{% endif %}
   {% elif spec.kind == Kind.TAGS %}
     <label>Tags, separated by commas <input name="value" value="{{ val('value') }}"></label>
   {% else %}

@@ -157,6 +157,8 @@ def validate(fld: str, value: Any) -> None:
     elif kind is Kind.TAGS and (not isinstance(value, list) or not value
                                 or not all(isinstance(t, str) and t for t in value)):
         raise DecisionError("Enter one or more tags.")
+    elif kind is Kind.CHOICE and value not in RECORDING_FIELDS[fld].choices:
+        raise DecisionError("Choose one of the options.")
 
 
 def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidence: Evidence,

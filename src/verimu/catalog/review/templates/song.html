@@ -5,6 +5,8 @@
 <p class="meta">{% if album_id %}<a href="/albums/{{ album_id }}">{{ song.album }}</a>{% endif %}
   {% if song.year %} · {{ song.year }}{% endif %} · source record {{ source_key or 'none' }}
   · grade: not graded yet</p>
+{% if not_a_song %}<p class="error" id="not-a-song">A curator decided this record is not a song. It is left out of
+  the focus set, grading and the export. To restore it, use <i>Flag or correct</i> on “Is it a song?”.</p>{% endif %}
 <table class="list song">
   <tr><th>Field</th><th>Value</th><th>Status</th><th>Sources and checks</th><th></th></tr>
   {% for spec, v, shown, srcs, checks in rows %}
@@ -14,6 +16,7 @@
       {% if spec.kind == Kind.CREDITS and v and v.value %}
         {% for pid in people.get(spec.name, []) %}<a href="/people/{{ pid }}">{{ person_names.get(pid, pid) }}</a>{{ ', ' if not loop.last }}{% endfor %}{% if v.value.order_status == 'credited' %} <span class="meta">(credited order)</span>{% endif %}
       {% elif spec.kind == Kind.LONG_TEXT %}<details><summary>{{ shown[:60] }}…</summary>{{ shown }}</details>
+      {% elif spec.name == 'record_kind' and not shown %}<span class="meta">A song (not reviewed)</span>
       {% else %}{{ shown }}{% endif %}</td>
     <td>{{ v.status if v else '—' }}</td>
     <td class="meta">{% for s in srcs %}{{ s.source }} <a href="/records/{{ s.record_id }}">#{{ s.record_id }}</a>{{ ', ' if not loop.last }}{% endfor %}

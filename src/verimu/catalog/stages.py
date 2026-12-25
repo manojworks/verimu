@@ -38,6 +38,7 @@ from verimu.catalog.model.tables import pipeline_run as run_table
 from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
+from verimu.catalog.review import view
 from verimu.catalog.review.view import current_value, names
 from verimu.catalog.seed import seed as seed_module
 from verimu.catalog.seed.mapping import Mapping
@@ -520,11 +521,14 @@ def _segment_rows(conn, run_id: int, recordings: set[int] | None = None):
 
 
 def _focus_candidates(conn, run_id: int) -> list[focus.Candidate]:
-    """Originals of the segment run, remix recordings excluded (design §14.2 step 1)."""
+    """Originals of the segment run, remix recordings excluded (design §14.2 step 1), and
+    records a curator decided are not songs (product owner, 2026-12-25)."""
     remixes = trial.remix_recordings(conn)
+    not_songs = view.not_songs(conn)
     return [focus.Candidate(r.recording_id, r.segment, r.decade)
             for r in _segment_rows(conn, run_id)
-            if r.is_original and r.recording_id not in remixes]
+            if r.is_original and r.recording_id not in remixes
+            and r.recording_id not in not_songs]
 
 
 def latest_focus_set(conn):
@@ -607,20 +611,23 @@ def focus_grow(catalog: Engine, reason: str) -> dict[str, Any]:
         last = last_segment_run(conn)
         param_id, _ = current_parameter_set(conn)
         before = focus_members(conn, prev.id)
-        members = focus.grow(before, _focus_candidates(conn, last[0]))
+        not_songs = frozenset(view.not_songs(conn, list(before)))
+        members = focus.grow(before, _focus_candidates(conn, last[0]), not_songs)
         snapshots = _run_snapshots(conn, last[0])
-    added = len(members) - len(before)
-    if not added:
+    added = len(set(members) - set(before))
+    removed = len(set(before) - set(members))
+    if not added and not removed:
         return {"unchanged": True, "version": prev.version, "members": len(before)}
     rules = {**prev.rules, "segment_run": last[0], "previous_version": prev.version,
-             "added": added}
+             "added": added, "removed_not_songs": removed}
     with pipeline_run(catalog, "focus_grow") as run:
         run.snapshot_ids.extend(snapshots)
         with catalog.begin() as conn:
             set_id = _write_focus(conn, run.id, prev.version + 1, rules, prev.seed, param_id,
                                   reason.strip(), members)
         run.report.update({"focus_set": set_id, "version": prev.version + 1,
-                           "reason": reason.strip(), "added": added, "members": len(members)})
+                           "reason": reason.strip(), "added": added,
+                           "removed_not_songs": removed, "members": len(members)})
     return run.report
 
 
