@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     youtube_api_key: str | None = None
     """YouTube Data API key, public data only (design §14.1). Keep it secret."""
 
+    publish_change_log: bool = True
+    """Write `published.song_change` on every publish (music player plan §8, 2). On for
+    testing; may be turned off in production."""
+
     mapping_path: Path = Path("config/source_mapping.yaml")
     """Column-to-field mapping for the source database (design §4, G-7)."""
 

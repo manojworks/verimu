@@ -614,6 +614,28 @@ def categories(
                 f"{t} ({n})" for t, n in tags.items()), fg=typer.colors.YELLOW)
 
 
+@app.command("publish")
+def publish(
+    path: Annotated[Path, typer.Option(help="The category list.")] = category_list.DEFAULT_PATH,
+) -> None:
+    """Publish the reviewed songs for the music player (music player plan §5)."""
+    try:
+        vocabulary = category_list.load(path)
+    except (OSError, category_list.VocabularyError) as e:
+        _fail(str(e))
+    r = stages.publish(_app_engine(), vocabulary, get_settings().publish_change_log)
+    if r.get("unchanged"):
+        typer.echo(f"Nothing changed: {r['published']} songs published.")
+    else:
+        typer.echo(f"{r['published']} songs published: {r['added']} added, {r['changed']} "
+                   f"changed, {r['removed']} removed.")
+    for what, label in (("matched_by_name", "matched by name (check)"),
+                        ("unlinked", "not linked")):
+        if r[what]:
+            typer.secho(f"  {len(r[what])} names {label}: " + "; ".join(r[what]),
+                        fg=typer.colors.YELLOW)
+
+
 def _password() -> str:
     return typer.prompt("Password", hide_input=True, confirmation_prompt=True)
 

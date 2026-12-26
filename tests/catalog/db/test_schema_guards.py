@@ -272,3 +272,79 @@ def test_day_1_lists_are_registered_as_popularity_only(app_conn, sql):
     assert [r.name for r in rows] == ["list_bhoole_bisre_geet", "list_binaca_geetmala",
                                       "list_chhaya_geet", "list_purani_filmon_ka_sangeet"]
     assert all(r.tier is None and r.usage_notes.startswith("Popularity only") for r in rows)
+
+
+# The published schema (migration 0011; music player plan §5.1, §5.5) ------------------
+
+def populate_published(conn, sql) -> dict[str, int]:
+    ids = populate(conn, sql)
+    one = lambda statement, **p: sql(conn, statement, **p).scalar_one()  # noqa: E731
+    ids["film"] = one("INSERT INTO published.film (name_key, name_en, linked) "
+                      "VALUES ('vo kon thi', 'Woh Kaun Thi', false) RETURNING id")
+    ids["pperson"] = one("INSERT INTO published.person (catalog_person_id, name_key, name_en, "
+                         "linked) VALUES (:p, 'lata', 'Lata', true) RETURNING id",
+                         p=ids["person"])
+    ids["category"] = one("INSERT INTO published.category (name, kind, position) "
+                          "VALUES ('Love Songs', 'category', 1) RETURNING id")
+    sql(conn, "INSERT INTO published.song (id, title_en, film_id, status, reviewed_at, "
+              "publish_run) VALUES (:s, 'Lag Ja Gale', :f, 'reviewed', now(), :r)",
+        s=ids["recording"], f=ids["film"], r=ids["run"])
+    sql(conn, "INSERT INTO published.song_credit VALUES (:s, 'singer', 1, :p)",
+        s=ids["recording"], p=ids["pperson"])
+    sql(conn, "INSERT INTO published.song_category VALUES (:s, :c)",
+        s=ids["recording"], c=ids["category"])
+    sql(conn, "INSERT INTO published.song_lyrics (song_id, script, text, verdict) "
+              "VALUES (:s, 'roman', 'lag ja gale', 'right')", s=ids["recording"])
+    sql(conn, "INSERT INTO published.song_search (song_id, keys) VALUES (:s, 'lag ja gal')",
+        s=ids["recording"])
+    sql(conn, "INSERT INTO published.song_attribute (song_id, attribute, origin) "
+              "VALUES (:s, 'title', 'label')", s=ids["recording"])
+    sql(conn, "INSERT INTO published.song_change (song_id, attribute, reason, run_id) "
+              "VALUES (:s, 'title', 'new_song', :r)", s=ids["recording"], r=ids["run"])
+    return ids
+
+
+def test_published_model_matches_database(app_conn):
+    from verimu.catalog.model import published as P
+
+    insp = inspect(app_conn)
+    assert set(insp.get_table_names(schema="published")) == {
+        t.name for t in P.metadata.sorted_tables}
+    assert set(P.PROJECTION_TABLES) | set(P.HISTORY_TABLES) == {
+        t.name for t in P.metadata.sorted_tables}
+    for table in P.metadata.sorted_tables:
+        db_columns = {c["name"] for c in insp.get_columns(table.name, schema="published")}
+        assert db_columns == set(table.columns.keys()), table.name
+
+
+def test_the_sync_may_delete_songs_but_never_people_films_or_categories(app_conn, sql,
+                                                                        rejected):
+    from verimu.catalog.model import published as P
+
+    populate_published(app_conn, sql)
+    for table in ("film", "person", "category"):
+        sql(app_conn, f"UPDATE published.{table} SET id = id")
+        with rejected(app_conn, "permission denied"):
+            sql(app_conn, f"DELETE FROM published.{table}")
+    for table in ("song_credit", "song_category", "song_lyrics", "song_search",
+                  "song_attribute", "song"):
+        assert table in P.DELETABLE_TABLES
+        sql(app_conn, f"DELETE FROM published.{table}")
+
+
+@pytest.mark.parametrize("operation", ["UPDATE", "DELETE"])
+def test_the_app_cannot_change_the_change_log(app_conn, sql, rejected, operation):
+    populate_published(app_conn, sql)
+    with rejected(app_conn, "permission denied"):
+        sql(app_conn, "UPDATE published.song_change SET id = id" if operation == "UPDATE"
+            else "DELETE FROM published.song_change")
+
+
+@pytest.mark.parametrize("operation", ["UPDATE", "DELETE", "TRUNCATE"])
+def test_the_change_log_is_append_only_even_for_owner(owner_conn, sql, rejected, operation):
+    populate_published(owner_conn, sql)
+    statement = {"UPDATE": "UPDATE published.song_change SET id = id",
+                 "DELETE": "DELETE FROM published.song_change",
+                 "TRUNCATE": "TRUNCATE published.song_change"}[operation]
+    with rejected(owner_conn, "append-only"):
+        sql(owner_conn, statement)

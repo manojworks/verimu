@@ -42,6 +42,7 @@ from verimu.catalog.model.tables import (
 from verimu.catalog.model.tables import pipeline_run as run_table
 from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.popularity import focus, lists, lists_trial, trial
+from verimu.catalog.publish import sync as publish_sync
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
 from verimu.catalog.review import view
@@ -775,5 +776,23 @@ def categories(catalog: Engine, vocabulary: category_list.Vocabulary) -> dict[st
                     {"field_value_id": i, "check_name": "subjective",
                      "result": "not_checkable", "evidence": {}, "run_id": run.id}
                     for i in ids])
+        run.report.update(report)
+    return run.report
+
+
+def publish(catalog: Engine, vocabulary: category_list.Vocabulary,
+            change_log: bool = True) -> dict[str, Any]:
+    """Bring the published schema to the reviewed songs (music player plan §5.3).
+
+    Writes only what differs, in one transaction, and records a run only when something
+    changed. The catalog schema is not changed."""
+    with catalog.connect() as conn:
+        plan = publish_sync.plan(conn, vocabulary)
+    report = {**plan.report(), "change_log": change_log}
+    if plan.empty:
+        return {"unchanged": True, **report}
+    with pipeline_run(catalog, "publish") as run:
+        with catalog.begin() as conn:
+            publish_sync.apply(conn, plan, run.id, change_log)
         run.report.update(report)
     return run.report

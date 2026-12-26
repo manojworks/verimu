@@ -902,6 +902,11 @@ The export covers the whole collection (spec FR-04). Each recording carries `in_
 
 Rebuilding an export from the same IDs gives byte-identical output (sorted keys, stable ordering). A test checks this.
 
+**Published schema (music player, product owner 2026-12-26).** Separate from the export: the
+`published` schema in the catalog database holds the reviewed songs for the music player,
+rebuilt nightly by `verimu catalog publish`. It is a projection, not history (only its change
+log is append-only), and never feeds the catalog. Design: `intent/music-player/plan.md` §5.
+
 ## 16. Reproducibility and operations
 Covers NFR-01 to NFR-04.
 

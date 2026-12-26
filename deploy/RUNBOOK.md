@@ -138,3 +138,16 @@ The category list is `config/categories.yaml` (design §6.1). After a pull that 
 |---|---|---|
 | Rename | `vc categories` | values renamed, curator values kept, tags not on the list; a rerun says the categories already match |
 | Restart | `sudo systemctl restart verimu-curator` | the baseline screen shows the new list as tick boxes |
+
+## 6. Published songs for the music player (slice P1)
+The `published` schema holds the reviewed songs (`intent/music-player/plan.md` §5).
+
+| Step | Command | Check |
+|---|---|---|
+| Migrate | `vc db upgrade` | migration 0011 applied |
+| Publish | `vc publish` | songs published, added, changed, removed; names matched by name (check them) and not linked |
+| Rerun | `vc publish` | "Nothing changed" |
+| Nightly timer | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now verimu-publish.timer` | `systemctl list-timers verimu-publish.timer` shows the next run at 02:00 |
+
+Logs: `journalctl -u verimu-publish`. To stop writing the change log (production), set
+`VERIMU_PUBLISH_CHANGE_LOG=false` in `/etc/verimu/verimu.env`.

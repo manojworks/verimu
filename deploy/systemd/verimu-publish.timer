@@ -1,0 +1,11 @@
+# Runs verimu-publish.service every night at 02:00, before the 02:30 backup; a run missed
+# while the server was off runs at boot.
+[Unit]
+Description=Nightly Verimu publish
+
+[Timer]
+OnCalendar=*-*-* 02:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,6 +1,6 @@
 # Music player: plan (draft for review)
 
-Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 next, to be agreed before it is built. Date: 2026-12-25.
+Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26. Date: 2026-12-25.
 
 ## 1. Goal
 A web music app over the golden catalog, in the style of Apple Music. iOS and Android apps
@@ -41,7 +41,7 @@ Two purposes (product owner, 2026-12-25):
 ## 4. Slices
 | Slice | What | Depends on |
 |---|---|---|
-| P1 | Published schema and the sync stage | slice 13 (Not a song) |
+| P1 | Published schema and the sync stage (**done**, 2026-12-26) | slice 13 (Not a song) |
 | P2 | Read API: search and song detail | P1 |
 | P3 | Web front-end: search box, results, song page | P2 |
 | P4 (later) | Playback | Increment 2 audio linking |
@@ -128,8 +128,9 @@ Primary key (`song_id`, `script`). Kept apart from `song` so lists and search re
 load lyrics.
 
 **`song_search`**: one row per song: `song_id` → `song.id`, primary key; `keys` (text), the
-comparison keys (design §6) of the titles, film, people and categories, in both scripts, with a
-trigram index; `lyrics` (tsvector), for search by a lyric line.
+comparison keys (design §6) of the titles, film, people and categories, in both scripts (the
+trigram index comes in P2); `lyrics` (tsvector, `simple` configuration), for search by a lyric
+line; `views` and `list_score`, from the latest segment run, to break ties (§8, 4).
 
 **`song_attribute`**: where each value came from (§8, 2). One row per song and attribute (the
 nine P-01 attributes; lyrics per script).
@@ -141,11 +142,13 @@ nine P-01 attributes; lyrics per script).
 | `answer` | confirm, correct, absent or unknown |
 | `evidence_kind` | citation or assertion |
 | `decided_at` | |
-| `matches` | for credits and film: how each name was linked (§5.2) |
+| `value` | the published value as JSON (names with their catalog ids; lyrics as verdict and SHA-256), compared by the sync and copied into the change log |
+| `matches` | for credits and film from a label: how each name was linked (§5.2) |
 
 **`song_change`**: the change log, append-only (§8, 2). `id`; `song_id` (no foreign key, so a
-removed song keeps its rows); `attribute`; `old_value`, `new_value` (JSON); `reason` (new song,
-label changed, decision made, list version changed, song removed); `run`.
+removed song keeps its rows); `attribute` (one of the ten, or `status`, `popularity`, `search`, `song`); `old_value`,
+`new_value` (JSON); `reason` (`new_song`, `changed` or `removed`; the new `song_attribute`
+origin says whether a label or a decision changed it); `run_id`.
 
 **Keys.**
 
@@ -247,6 +250,7 @@ every such link is reported for testers to check.
 - Computes every published song from the current decisions, labels and catalog values.
 - Inserts new songs, updates changed ones, and deletes songs that are no longer published
   (for example, a song later marked *Not a song*). Each change writes a `song_change` row.
+  People, films and categories are never deleted, so their ids stay valid.
 - Records a `pipeline_run` with counts: published, added, changed, removed.
 - Is idempotent: a rerun with nothing changed writes nothing and records no run (as
   `categories`, design §6.1).
@@ -266,6 +270,50 @@ every such link is reported for testers to check.
 - A new category list version changes `categories` and writes change rows.
 - Rerun writes nothing. Run recorded.
 - Grants: `verimu_reader` reads `published` only; `song_change` is append-only.
+
+### 5.5 P1 build details (agreed by the product owner, 2026-12-26; built)
+**Migration 0011** (`published` schema):
+- The tables of §5.1, with their keys and foreign keys. `person` and `film`: unique
+  `catalog_person_id` / `catalog_album_id`, and a unique `name_key` among unlinked rows, so a
+  person or film keeps one published id across syncs.
+- Grants: `verimu_app` gets SELECT, INSERT, UPDATE and DELETE on the projection tables, in the
+  `published` schema only; SELECT and INSERT on `song_change`, with the append-only trigger.
+  The catalog schema keeps "no DELETE anywhere". `verimu_reader` and the search indexes come in
+  P2, when something reads them.
+- Not reversed, like every catalog migration (the schema is new; dropping it would lose only
+  the change log).
+
+**Code** (`src/verimu/catalog/publish/`):
+- `build.py`, no database: from one song's catalog values, decisions and labels, the rows it
+  should have (§5.2), with each attribute's origin and each name's link step. Unit-tested.
+- `sync.py`: reads the reviewed songs (baseline item done; not *Not a song*), builds them,
+  compares with what is published, and writes only the differences in one transaction:
+  inserts, updates, deletes, and a `song_change` row per change when the change log is on.
+- Each sync also brings `category` to the category list (FR-25), and copies one popularity
+  figure per song into `song_search` (latest segment run: views and list score; §8, 4).
+- Stage `stages.publish`, CLI `verimu catalog publish`. Records a `pipeline_run` only when
+  something changed; the report gives songs published, added, changed and removed, and the
+  names linked by step 2 or left unlinked.
+- Setting `VERIMU_PUBLISH_CHANGE_LOG` (default on).
+
+**Systemd**: `verimu-publish.service` and `verimu-publish.timer`, nightly at 02:00, before the
+backup at 02:30.
+
+**Tests** (§5.4, against a real PostgreSQL; `test_schema_guards.py` classifies the new tables
+and checks the grants), plus:
+- a song becomes published when its baseline item is done, and not before;
+- the change log is not written when the flag is off, and the published rows are the same.
+
+**Docs**: plan §5 marked done for P1; design.md §15 (Export) gains a short "Published schema"
+note pointing here; plan-m1.md §0 gains a row; RUNBOOK gains the publish steps.
+
+**Server steps (product owner)**:
+1. Pull; `vc db upgrade` (migration 0011).
+2. `vc publish` (expected: the baseline songs done so far, about 13 or more); a second
+   `vc publish` says nothing changed.
+3. Install the timer: copy the two units to `/etc/systemd/system`, then
+   `sudo systemctl daemon-reload && sudo systemctl enable --now verimu-publish.timer`.
+No restart of the curator app is needed.
 
 ## 6. P2: read API
 A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770), connected as
