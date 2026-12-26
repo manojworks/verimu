@@ -99,8 +99,8 @@ song_attribute = Table(
     Column("answer", Text),
     Column("evidence_kind", Text),
     Column("decided_at", DateTime(timezone=True)),
-    Column("value", JSONB),
-    Column("matches", JSONB),
+    Column("value", JSONB(none_as_null=True)),
+    Column("matches", JSONB(none_as_null=True)),
 )
 
 song_change = Table(
@@ -108,8 +108,8 @@ song_change = Table(
     Column("id", BigInteger, primary_key=True),
     Column("song_id", BigInteger, nullable=False),
     Column("attribute", Text, nullable=False),
-    Column("old_value", JSONB),
-    Column("new_value", JSONB),
+    Column("old_value", JSONB(none_as_null=True)),
+    Column("new_value", JSONB(none_as_null=True)),
     Column("reason", Text, nullable=False),
     Column("run_id", BigInteger, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
