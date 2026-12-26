@@ -1,0 +1,328 @@
+# Music player: plan (draft for review)
+
+Author: Manoj Saxena. Status: **draft, in review** (first review 2026-12-26). Date: 2026-12-25.
+
+## 1. Goal
+A web music app over the golden catalog, in the style of Apple Music. iOS and Android apps
+come later (product owner, 2026-12-26). Users search in free text and
+see a song with all its attributes. Playback comes later (Increment 2 audio).
+
+Two purposes (product owner, 2026-12-25):
+- internal testing and review of the reviewed values, and later of audio;
+- a tested app, ready to go to production.
+
+## 2. Decisions so far (product owner, 2026-12-25)
+- **A stable schema** that does not depend on which songs are published.
+- **Web app only** for now; iOS and Android later (product owner, 2026-12-26).
+- **A relational schema, not a copy of the source table** (product owner, 2026-12-26): songs,
+  films, people, credits, categories and lyrics in their own tables, so a person or a film can
+  be opened and browsed. No web links. Audio comes later in its own table.
+- **Lyrics in the database**, not in files (product owner, 2026-12-26). The lyrics folders are
+  the source and read-only (CLAUDE.md rule 2); published lyrics may differ from them (a
+  curator's pasted text); lyrics are searched; one copy, one transaction, one backup.
+- **Only baseline songs count as reviewed.** A song is published once its baseline item is done.
+  A song marked *Not a song* (spec FR-16) is never published.
+- **Values are "good as we know it today".** A label may change in later stages. A sync carries
+  every change to the published song, until the song is declared golden (see §8 Q1).
+- **Change log and provenance tables** may be needed only for testing; a flag may turn them off in
+  production. To be settled in the plan review (§8 Q2).
+
+## 3. Where it sits
+- A new code base, `src/verimu/player/`, a sibling of the catalog. It reads only the published
+  schema, never the catalog tables (CLAUDE.md, code layout).
+- The published schema, `published`, lives in the catalog database. The sync is a catalog stage,
+  so it can read labels and decisions in one transaction.
+- A new database role, `verimu_reader`, has SELECT on `published` only. The player connects with
+  it, so it cannot change the catalog.
+- On the catalog server, on the home network, for now (10.0.0.179). Going public is a later
+  decision (§8 Q5).
+- No curator time is needed.
+
+## 4. Slices
+| Slice | What | Depends on |
+|---|---|---|
+| P1 | Published schema and the sync stage | slice 13 (Not a song) |
+| P2 | Read API: search and song detail | P1 |
+| P3 | Web front-end: search box, results, song page | P2 |
+| P4 (later) | Playback | Increment 2 audio linking |
+
+Each slice is one commit with its code, tests and docs, and is agreed before it starts.
+
+## 5. P1: published schema and sync
+
+### 5.1 Tables (migration 0011)
+Schema `published`. Example throughout: *Lag Ja Gale* (*Woh Kaun Thi*, 1964), sung by Lata
+Mangeshkar, music by Madan Mohan, words by Raja Mehdi Ali Khan, on screen Sadhana; Love Songs
+and Sad Songs.
+
+**`song`**: one row per published song.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, primary key | the catalog recording id, so testers can trace every song |
+| `title_en`, `title_dn` | text | title in each script (either may be empty, not both) |
+| `film_id` | bigint → `film.id` | null when absent |
+| `release_year` | smallint | null when absent or unknown |
+| `status` | text | `reviewed`; `golden` once the grader exists (slice 9) |
+| `reviewed_at` | timestamptz | when the baseline item was done |
+| `published_at` | timestamptz | when this song last changed |
+| `publish_run` | bigint | the sync run that last changed it |
+
+Example: `348 | Lag Ja Gale | लग जा गले | 77 | 1964 | reviewed | …`
+
+**`film`**: one row per film or album; many songs point to one film.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, primary key | the published film id (stable) |
+| `catalog_album_id` | bigint, unique, nullable | the catalog album, when linked (§5.2) |
+| `name_key` | text | comparison key of the name; identifies an unlinked film |
+| `name_en`, `name_dn` | text | |
+| `album_type` | text | film or non-film album, from the catalog when linked |
+| `linked` | boolean | false for a film known only from a curator's typed text |
+
+**`person`**: one row per person, in any role.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, primary key | the published person id (stable) |
+| `catalog_person_id` | bigint, unique, nullable | the catalog person, when linked (§5.2) |
+| `name_key` | text | comparison key of the name; identifies an unlinked person |
+| `name_en`, `name_dn` | text | |
+| `linked` | boolean | false for a person known only from a curator's typed text |
+
+**`song_credit`**: singers, music directors, lyricists and actors.
+
+| Column | Type | Notes |
+|---|---|---|
+| `song_id` | bigint → `song.id` | |
+| `role` | text | `singer`, `music_director`, `lyricist`, `actor` |
+| `position` | smallint | order within the role, from 1 |
+| `person_id` | bigint → `person.id` | |
+
+Primary key (`song_id`, `role`, `position`). Example: `348 | singer | 1 | 12` (Lata
+Mangeshkar). A duet has positions 1 and 2. One person may hold several roles on a song.
+
+**`category`**: the category list (FR-25), plus names curators typed.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, primary key | |
+| `name` | text, unique | e.g. Love Songs |
+| `kind` | text | `category`, `kept_tag` (Remix Songs and the like) or `typed` (not on the list) |
+| `position` | smallint | order in the list; typed names last |
+
+**`song_category`**: (`song_id` → `song.id`, `category_id` → `category.id`), primary key both.
+
+**`song_lyrics`**: one row per song and script.
+
+| Column | Type | Notes |
+|---|---|---|
+| `song_id` | bigint → `song.id` | |
+| `script` | text | `roman` or `devanagari` |
+| `text` | text | null when the curator found it wrong and pasted nothing |
+| `verdict` | text | `right`, `wrong` or `not_reviewed` |
+| `problem` | text | for `wrong`: wrong song, incomplete, garbled |
+
+Primary key (`song_id`, `script`). Kept apart from `song` so lists and search results never
+load lyrics.
+
+**`song_search`**: one row per song: `song_id` → `song.id`, primary key; `keys` (text), the
+comparison keys (design §6) of the titles, film, people and categories, in both scripts, with a
+trigram index; `lyrics` (tsvector), for search by a lyric line.
+
+**`song_attribute`**: where each value came from (§8 Q2). One row per song and attribute (the
+nine P-01 attributes; lyrics per script).
+
+| Column | Notes |
+|---|---|
+| `song_id` → `song.id`, `attribute` | primary key |
+| `origin` | `decision` (a curator decision in the catalog), `label` (the baseline answer), `source` (the catalog value, not reviewed) |
+| `answer` | confirm, correct, absent or unknown |
+| `evidence_kind` | citation or assertion |
+| `decided_at` | |
+| `matches` | for credits and film: how each name was linked (§5.2) |
+
+**`song_change`**: the change log, append-only (§8 Q2). `id`; `song_id` (no foreign key, so a
+removed song keeps its rows); `attribute`; `old_value`, `new_value` (JSON); `reason` (new song,
+label changed, decision made, list version changed, song removed); `run`.
+
+**Keys.**
+
+| Table | Primary key | Foreign keys |
+|---|---|---|
+| song | id | film_id → film |
+| film | id | |
+| person | id | |
+| song_credit | (song_id, role, position) | song_id → song, person_id → person |
+| category | id | |
+| song_category | (song_id, category_id) | song_id → song, category_id → category |
+| song_lyrics | (song_id, script) | song_id → song |
+| song_search | song_id | song_id → song |
+| song_attribute | (song_id, attribute) | song_id → song |
+| song_change | id | none |
+
+Later, `song_audio` (`song_id` → `song`) adds playback without changing these tables.
+
+**Reading a song back.** The song page reads `song` 348, its `film`, its `song_credit` rows
+joined to `person`, its `song_category` rows joined to `category`, and its `song_lyrics`. "All
+songs by Lata Mangeshkar" is the credit rows with her person id; "all songs in *Woh Kaun Thi*"
+is the songs with film 77.
+
+**Rules for the schema.**
+- The published tables but `song_change` are a **projection**, rebuilt from history, not
+  history. The sync may update and delete their rows. CLAUDE.md rule 1 covers the catalog's
+  history tables, which the sync never changes. They are the first tables the app role may
+  update and delete; the migration says so and the schema guard test checks the grants.
+- `song_change` is history: append-only trigger, no UPDATE or DELETE grant.
+- `verimu_reader` gets SELECT on the published tables only.
+- Published film and person ids never change once given, so web addresses stay valid.
+
+### 5.2 Which value is published
+For each attribute of a published song, the first that applies:
+1. **A curator decision** on the catalog value (from *Flag or correct*, or later from M1.5,
+   when labels are applied as decisions). Origin `decision`.
+2. **The baseline label**, if the answer is confirm, correct or absent. Origin `label`.
+3. **The current catalog value**, if the answer is unknown. Origin `source`, shown as not
+   reviewed.
+
+How each label becomes rows:
+- **Title**: the label's text goes to `title_en` or `title_dn` by its script. The other script
+  comes from the catalog, origin `source`.
+- **Year**: the label's year.
+- **Film and credits**: the label holds names as text (labels never create catalog people or
+  films, spec FR-60). Each name is linked as below.
+- **Categories**: the label's tags under the list's names (FR-25). A typed name not on the list
+  becomes a `category` row of kind `typed`.
+- **Lyrics**, per script:
+  - *right*: the catalog text, if its SHA-256 still matches the label; if the text has changed
+    since, the verdict falls back to `not_reviewed`;
+  - *wrong* with pasted text: the curator's pasted text, verdict `wrong` with the problem, shown
+    as the curator's text;
+  - *wrong* without text: no text, verdict `wrong`, so the app can say the lyrics are not
+    available;
+  - *unknown*: the catalog text, verdict `not_reviewed`.
+- **Absent**: no film, no year, no credit rows for the role, or no categories. Origin `label`.
+
+**Linking typed names to people and films.** For each name in a credit label, in order:
+1. **The person already credited.** If the name's comparison key (design §6) equals the key of
+   a person the catalog credits in that role on this song, it is that catalog person. A spelling
+   fix such as "Lata Mangeshker" to "Lata Mangeshkar" lands here.
+2. **One known person.** Otherwise, if exactly one catalog person has that key (name or alias),
+   it is that person, recorded as *matched by name* in `song_attribute.matches` and in the sync
+   report, so testers can check it.
+3. **Not linked.** Otherwise (no person, or more than one), a published-only person keyed on
+   the name's key, `linked = false`. Two songs with the same typed name share one such person.
+   The catalog is not changed.
+
+A linked person's name is the catalog person's current name. A later decision that links an
+unlinked name (M1.5) sets `catalog_person_id` on the same published person, so its id stays.
+Films follow the same three steps against the catalog's albums.
+
+Step 2 is kept (product owner, 2026-12-26): it links only when exactly one person matches, and
+every such link is reported for testers to check.
+
+**What the app reads** (product owner, 2026-12-26).
+- The app shows the published name for all three steps: the catalog person's current name
+  (steps 1 and 2) or the curator's typed name (step 3). Users see no difference; testers may see
+  a *not linked* marker.
+- Queries join published tables only. `catalog_person_id` and `catalog_album_id` are references
+  for tracing and for M1.5, never joined at read time; `verimu_reader` cannot read the catalog.
+
+  ```sql
+  SELECT c.role, c.position, p.id, p.name_en
+  FROM published.song_credit c
+  JOIN published.person p ON p.id = c.person_id
+  WHERE c.song_id = 348
+  ORDER BY c.role, c.position;
+  ```
+- The catalog is not changed. Until M1.5 reconciles people, the catalog song keeps the source's
+  credits as proposed values, and the published song shows the curator's answer (origin
+  `label`): the two differ on purpose. When M1.5 turns the label into a decision, the origin
+  becomes `decision`, a step-3 person gets its `catalog_person_id` on the same published id, and
+  the user sees no change unless the name itself is corrected.
+
+### 5.3 The sync stage
+`verimu catalog publish`:
+- Computes every published song from the current decisions, labels and catalog values.
+- Inserts new songs, updates changed ones, and deletes songs that are no longer published
+  (for example, a song later marked *Not a song*). Each change writes a `song_change` row.
+- Records a `pipeline_run` with counts: published, added, changed, removed.
+- Is idempotent: a rerun with nothing changed writes nothing and records no run (as
+  `categories`, design §6.1).
+- Runs nightly on a systemd timer (as the backups) and on demand.
+- A song's `status` becomes `golden` when the grader (slice 9) grades it golden. Until slice 9 it
+  is always `reviewed`.
+
+### 5.4 Tests (P1)
+- Precedence: decision over label over catalog value, per attribute.
+- Linking: a respelt credited name links to the credited person; a unique name links by name and
+  is reported; an unknown or ambiguous name gives one unlinked person, shared across songs;
+  linking later keeps the published id.
+- Each label kind becomes the right column, including absent, unknown and both lyrics verdicts.
+- A lyrics *right* label whose text has changed falls back to `source`.
+- A song becomes published when its baseline item is done; a *Not a song* record never is; a song
+  later marked *Not a song* is removed, with a change row.
+- A new category list version changes `categories` and writes change rows.
+- Rerun writes nothing. Run recorded.
+- Grants: `verimu_reader` reads `published` only; `song_change` is append-only.
+
+## 6. P2: read API
+A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770), connected as
+`verimu_reader`. JSON only.
+
+- `GET /api/search?q=…&limit=…`: songs matching the free text.
+- `GET /api/songs/{song_id}`: one song with every attribute (and its origin, §8 Q2).
+- `GET /api/people/{id}`, `GET /api/films/{id}`: a person's or a film's published songs.
+
+### 6.1 Search
+- One box, like a Google search. It matches titles, film, people and lyrics, in either script.
+- The query is turned into the catalog's comparison key (design §6), so "Kishor Kumar" finds
+  किशोर कुमार and "Kishore Kumar", and "Lag Ja Gale" finds लग जा गले.
+- PostgreSQL only: trigram similarity (`pg_trgm`, a trusted extension the database owner can
+  create) on `search_key`, and full-text search on the lyrics. 70,000 songs at most is small.
+- Ranking: title matches first, then people and film, then lyrics; ties by similarity, then by
+  title. Using popularity to order results is possible later (§8 Q4).
+- Results list: title (both scripts), film, year, singers.
+
+### 6.2 Tests (P2)
+- Search in Roman, Devanagari and common misspellings, against a fixture published table.
+- Detail returns every column. The service cannot write (role test).
+- Unknown song id gives 404. Empty query gives no results, not an error.
+
+## 7. P3: web front-end
+- A single search box at the top; results as you type; a song page with title in both scripts,
+  film, year, credits (each person a link to a search), categories, and lyrics with a script
+  toggle.
+- A web app for laptop and phone browsers. iOS and Android apps come later (product owner,
+  2026-12-26).
+- Person and film pages: every published song of a person, or in a film.
+- Served by `verimu-player` as static files, so one service, one port.
+- No logins while it is on the home network.
+- Tests: the pages render and call the API (browser test on a fixture).
+
+## 8. Open questions for the plan review
+1. **After golden.** Does the sync stop for a golden song, or keep syncing with *golden* as a
+   status? Proposed: keep syncing, because a golden value can still be corrected by a curator
+   decision, and the app should show it.
+2. **Flags for production.** `song_change` is for testing and review; a flag
+   (`VERIMU_PUBLISH_CHANGE_LOG`) can turn it off. `song_attribute` also drives anything the app
+   shows about provenance (a "verified by curator" badge, "lyrics not available"). Keep it in
+   production, or turn it off with a flag?
+3. **Front-end technology.** React (with Vite), or the curator app's server-rendered stack
+   (Jinja2 and HTMX). The server-rendered stack is quicker to build. React suits playback later:
+   a player bar that keeps playing while the listener moves between pages, which server-rendered
+   pages cannot do without a rebuild. With web only (2026-12-26), React Native is no longer a
+   reason.
+4. **Popularity in ranking.** May search results be ordered by popularity when matches tie?
+   Rule 7 allows it (popularity is never a value), but it is a product choice.
+5. **Going public.** Who uses it, and from where? Public use needs hosting, HTTPS and logins, and
+   is the Release gate (NFR-06), where permissions for lyrics and audio are checked.
+6. **Order against M1.5.** P1 to P3 take no curator time, but they compete with slices 9 to 12
+   for build time.
+
+## 9. Operations (product owner's steps)
+- Once: create the `verimu_reader` role (`deploy/sql/roles.sql`, with `sudo`) and put its URL in
+  `/etc/verimu/verimu.env` (`VERIMU_PLAYER_DB_URL`).
+- Per slice: pull, `vc db upgrade` (P1), restart the services.
+- P2: install and start `verimu-player` (`sudo systemctl enable --now verimu-player`).
