@@ -1,6 +1,6 @@
 # Music player: plan (draft for review)
 
-Author: Manoj Saxena. Status: **draft, in review** (first review 2026-12-26). Date: 2026-12-25.
+Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 next, to be agreed before it is built. Date: 2026-12-25.
 
 ## 1. Goal
 A web music app over the golden catalog, in the style of Apple Music. iOS and Android apps
@@ -23,9 +23,9 @@ Two purposes (product owner, 2026-12-25):
 - **Only baseline songs count as reviewed.** A song is published once its baseline item is done.
   A song marked *Not a song* (spec FR-16) is never published.
 - **Values are "good as we know it today".** A label may change in later stages. A sync carries
-  every change to the published song, until the song is declared golden (see §8 Q1).
+  every change to the published song, also after it is declared golden (§8, 1).
 - **Change log and provenance tables** may be needed only for testing; a flag may turn them off in
-  production. To be settled in the plan review (§8 Q2).
+  production (§8, 2).
 
 ## 3. Where it sits
 - A new code base, `src/verimu/player/`, a sibling of the catalog. It reads only the published
@@ -35,7 +35,7 @@ Two purposes (product owner, 2026-12-25):
 - A new database role, `verimu_reader`, has SELECT on `published` only. The player connects with
   it, so it cannot change the catalog.
 - On the catalog server, on the home network, for now (10.0.0.179). Going public is a later
-  decision (§8 Q5).
+  decision (§8, 5).
 - No curator time is needed.
 
 ## 4. Slices
@@ -131,7 +131,7 @@ load lyrics.
 comparison keys (design §6) of the titles, film, people and categories, in both scripts, with a
 trigram index; `lyrics` (tsvector), for search by a lyric line.
 
-**`song_attribute`**: where each value came from (§8 Q2). One row per song and attribute (the
+**`song_attribute`**: where each value came from (§8, 2). One row per song and attribute (the
 nine P-01 attributes; lyrics per script).
 
 | Column | Notes |
@@ -143,7 +143,7 @@ nine P-01 attributes; lyrics per script).
 | `decided_at` | |
 | `matches` | for credits and film: how each name was linked (§5.2) |
 
-**`song_change`**: the change log, append-only (§8 Q2). `id`; `song_id` (no foreign key, so a
+**`song_change`**: the change log, append-only (§8, 2). `id`; `song_id` (no foreign key, so a
 removed song keeps its rows); `attribute`; `old_value`, `new_value` (JSON); `reason` (new song,
 label changed, decision made, list version changed, song removed); `run`.
 
@@ -272,7 +272,7 @@ A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770
 `verimu_reader`. JSON only.
 
 - `GET /api/search?q=…&limit=…`: songs matching the free text.
-- `GET /api/songs/{song_id}`: one song with every attribute (and its origin, §8 Q2).
+- `GET /api/songs/{song_id}`: one song with every attribute (its origin shown to testers, §8, 2).
 - `GET /api/people/{id}`, `GET /api/films/{id}`: a person's or a film's published songs.
 
 ### 6.1 Search
@@ -282,7 +282,7 @@ A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770
 - PostgreSQL only: trigram similarity (`pg_trgm`, a trusted extension the database owner can
   create) on `search_key`, and full-text search on the lyrics. 70,000 songs at most is small.
 - Ranking: title matches first, then people and film, then lyrics; ties by similarity, then by
-  title. Using popularity to order results is possible later (§8 Q4).
+  popularity, then title (§8, 4).
 - Results list: title (both scripts), film, year, singers.
 
 ### 6.2 Tests (P2)
@@ -297,29 +297,34 @@ A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770
 - A web app for laptop and phone browsers. iOS and Android apps come later (product owner,
   2026-12-26).
 - Person and film pages: every published song of a person, or in a film.
-- Served by `verimu-player` as static files, so one service, one port.
+- Built with Angular (§8, 3) and served by `verimu-player` as static files, so one service,
+  one port.
 - No logins while it is on the home network.
 - Tests: the pages render and call the API (browser test on a fixture).
 
-## 8. Open questions for the plan review
-1. **After golden.** Does the sync stop for a golden song, or keep syncing with *golden* as a
-   status? Proposed: keep syncing, because a golden value can still be corrected by a curator
-   decision, and the app should show it.
-2. **Flags for production.** `song_change` is for testing and review; a flag
-   (`VERIMU_PUBLISH_CHANGE_LOG`) can turn it off. `song_attribute` also drives anything the app
-   shows about provenance (a "verified by curator" badge, "lyrics not available"). Keep it in
-   production, or turn it off with a flag?
-3. **Front-end technology.** React (with Vite), or the curator app's server-rendered stack
-   (Jinja2 and HTMX). The server-rendered stack is quicker to build. React suits playback later:
-   a player bar that keeps playing while the listener moves between pages, which server-rendered
-   pages cannot do without a rebuild. With web only (2026-12-26), React Native is no longer a
-   reason.
-4. **Popularity in ranking.** May search results be ordered by popularity when matches tie?
-   Rule 7 allows it (popularity is never a value), but it is a product choice.
-5. **Going public.** Who uses it, and from where? Public use needs hosting, HTTPS and logins, and
-   is the Release gate (NFR-06), where permissions for lyrics and audio are checked.
-6. **Order against M1.5.** P1 to P3 take no curator time, but they compete with slices 9 to 12
-   for build time.
+## 8. Questions from the plan review
+All decided by the product owner on 2026-12-26:
+1. **After golden: keep syncing.** *Golden* is a status. A golden value may still be corrected by
+   a curator decision (FR-47) or reopened by an audit, and the app shows the correction.
+2. **Flags.** `song_change` is written only when `VERIMU_PUBLISH_CHANGE_LOG` is on (on for
+   testing; may be off in production); the sync is otherwise the same. `song_attribute` is
+   always kept, because the sync needs it (for example, lyrics marked wrong); an API setting
+   hides provenance from users in production while testers still see it.
+3. **Front-end: Angular** (product owner, 2026-12-26), because the maintainer knows it.
+   Playback does not favour React: the browser's audio element plays the sound in both, and the
+   audio libraries (Howler.js, hls.js, the Media Session API) work from an Angular service. The
+   player bar is a component in the app shell, outside the routed pages, with a service that
+   owns the audio, so it keeps playing across pages. Mobile is decided later, on its own merits
+   (Capacitor around the Angular app, React Native, or native); background audio needs a native
+   module on every route. The server only serves the built files; Node is needed on the build
+   machine only.
+4. **Popularity breaks ties in search ranking**, after match quality. It only orders results;
+   it is never a value or evidence (CLAUDE.md rule 7). The sync copies one popularity figure per
+   song into `song_search`.
+5. **Home network only, no logins, for this iteration.** Going public (hosting, HTTPS, logins
+   or rate limits, the Release gate NFR-06) is decided later; the schema and API do not change.
+   Set the server's DHCP reservation before testers bookmark the app.
+6. **Order:** P1 now; then slice 9 (grading); then P2 and P3; then slices 10 to 12.
 
 ## 9. Operations (product owner's steps)
 - Once: create the `verimu_reader` role (`deploy/sql/roles.sql`, with `sudo`) and put its URL in
