@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import Connection, and_, case, func, insert, or_, select, text
 
-from verimu.catalog.model.tables import review_item
+from verimu.catalog.model.tables import baseline_sample, review_item
 from verimu.catalog.review.fields import RECORDING_FIELDS
 
 KIND_LABELS = {
@@ -63,8 +63,8 @@ def _target_recording():
     return func.cast(review_item.c.target["entity_id"].astext, review_item.c.id.type)
 
 
-def _where(f: Filters) -> list[Any]:
-    conds: list[Any] = [review_item.c.state == "open"]
+def _where(f: Filters, state: str = "open") -> list[Any]:
+    conds: list[Any] = [review_item.c.state == state]
     if f.band is not None:
         conds.append(review_item.c.band == f.band)
     if f.kind:
@@ -95,8 +95,34 @@ def next_item(conn: Connection, f: Filters = Filters(), skip: list[int] | None =
     conds = _where(f)
     if skip:
         conds.append(review_item.c.id.not_in(skip))
-    return conn.execute(select(review_item).where(and_(*conds)).order_by(*ORDER)
+    item = conn.execute(select(review_item).where(and_(*conds)).order_by(*ORDER)
                         .limit(1)).one_or_none()
+    if item is not None and item.kind == "baseline":
+        return _next_baseline(conn, f, conds)
+    return item
+
+
+def _next_baseline(conn: Connection, f: Filters, conds: list[Any]):
+    """The next baseline record (design §11.1; product owner, 2026-12-26).
+
+    Popular and long-tail stay balanced: the next record comes from the segment with fewer
+    records done so far (popular on a tie), so an uneven start is caught up. Within a
+    segment the order is fixed and random, from the sample's stored seed and the recording
+    id, so partial results spread over decades and the source's order (rule 10)."""
+    baseline = [review_item.c.kind == "baseline"]
+    done = dict(conn.execute(
+        select(review_item.c.segment, func.count())
+        .where(and_(*_where(f, "done"), *baseline)).group_by(review_item.c.segment)).all())
+    first = "popular" if done.get("popular", 0) <= done.get("long_tail", 0) else "long_tail"
+    seed = (select(baseline_sample.c.seed).where(
+        baseline_sample.c.id == func.cast(review_item.c.target["sample_id"].astext,
+                                          baseline_sample.c.id.type))
+        .scalar_subquery())
+    shuffle = func.md5(func.concat(seed, ":", review_item.c.target["entity_id"].astext))
+    return conn.execute(
+        select(review_item).where(and_(*conds, *baseline))
+        .order_by(case((review_item.c.segment == first, 0), else_=1), shuffle,
+                  review_item.c.id).limit(1)).one_or_none()
 
 
 def open_items(conn: Connection, f: Filters = Filters(), limit: int = 50):
