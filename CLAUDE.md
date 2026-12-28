@@ -48,6 +48,7 @@ Requirement IDs in code, tests and commits refer to these files.
 ## How we work
 - Plan before building. The work goes in slices; each slice is one commit (or a few) containing the code, the tests, and updates to design.md and plan-m1.md.
 - When a slice finishes, update the status table in plan-m1.md §0 in the same commit.
+- Work is on `main` until M1.5 is complete. Then `main` is tagged, and each later iteration is built on its own branch and merged back when it has a tangible deliverable (product owner, 2026-12-28; design §18).
 - A decision by the product owner is written into the relevant doc with its date, e.g. "(product owner, 2026-12-15)".
 - Size any human step against the curator budget: 4 hours a week, one curator, second review suspended.
 - Docs are written in plain, short sentences, with lists rather than long paragraphs.

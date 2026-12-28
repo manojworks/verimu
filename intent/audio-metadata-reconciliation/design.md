@@ -701,6 +701,12 @@ The score orders curator work only. It is stored with the grade row and its para
 
 Every change of bucket appends a row to `grade`. A song that leaves golden appends a row too.
 
+**Score changes do not add grade rows** (product owner, 2026-12-28):
+- a `grade` row is appended only when a song's bucket or reasons change; each row stores the score at that moment;
+- the current score lives in a separate table, `song_priority`, which the grader rebuilds on every run and the ranked queue reads;
+- so a views refresh, which moves the score of almost every song, adds no `grade` rows, and the grade history stays about trust only (FR-52);
+- a past score between grade changes is not stored; it can be recomputed from the dated inputs and the stored parameter set (CLAUDE.md rule 10).
+
 **Consumers (FR-52).** The export and the report get values only through a view that applies the FR-52 label rule. A value is labelled verified only if its status is verified, or provisionally accepted in a passed cohort. Unknown values are exported as explicit `null` with `status = unknown`; absent values as `{"absent": true}` with `status = verified`.
 
 ## 14. Quality reporting
@@ -971,6 +977,11 @@ The milestones are ordered so the curator, the scarcest resource, can start usef
 | **M3 Entity resolution** | Duplicate detection, person and group merges, version detection, merge undo, alias feedback (FR-47). | Confirm person merges (band 2). |
 | **M4 Audio** | Audio inventory and content store, fingerprints, vocal separation and ASR on the audio worker (§9.6), audio linking with the circularity guard, lyrics checks (FR-32, FR-33, FR-36). | Review audio links and lyrics failures (band 5). |
 | **M5 Audit, grade, report, export** | Cohorts and audit rounds, grader, quality report, export, replay, calibration (once labels exist). | Do audit samples (band 4). |
+
+**Release points** (product owner, 2026-12-28):
+- When M1.5 is complete (designed, built, tested and ready to deploy), its commit on `main` is tagged. That tag is the cut-off shown to executives; they may take the code as it stands.
+- M1.5 is the *curation loop complete* point, an internal pilot. It is not customer-ready: that is the Increment 1 release (M2, M3 and M5, the export and quality report, and the Release gate, NFR-06).
+- From then on each iteration is built on its own branch and merged back to `main` only when it has a tangible deliverable.
 
 **Overlap.** M2 work can start alongside M1, because the baseline is measured against the frozen snapshot (spec FR-48, band 3). The grader can show provisional results from M2 onward, but golden needs audits (M5) or human verification.
 

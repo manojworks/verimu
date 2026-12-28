@@ -33,6 +33,11 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-24.
 | WP8 Baseline queue order | | done | | Product owner, 2026-12-26 (design §11.1). The general band rule (long-tail before popular, then id) served all 200 long-tail baseline records first, in recording-id order: the first 29 done were all long-tail, ids 348 to 8,253. Now the next baseline record comes from the segment with fewer done (popular on a tie), and each segment follows a seeded random order. No migration; the 29 saved answers stand; the next 29 records are popular, then the segments alternate. Needs a curator app restart. |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
+**Decisions of 2026-12-28 (product owner):**
+- Slice 9: score changes do not add `grade` rows; only a change of bucket or reasons does. The current score is kept in a rebuildable `song_priority` table (design §13).
+- Release points: when M1.5 is complete, tag `main`; that tag is the executive cut-off. Later iterations go on their own branches and merge back when they have a tangible deliverable (design §18).
+- Curator time: the gap between the curator's estimate and the logged time (about 30 against 16 minutes, 2026-12-21) came from the holidays, learning the app and feedback discussions that led to app changes. No change to time logging. The curator now does about 10 baseline songs a day, at a median of about 2 minutes a song, faster than planned.
+
 **Decisions of 2026-12-24 (product owner):** audio in the priority score deferred to M4 or the end of Increment 1 (spec open question 7); the baseline measures all nine text attributes (open question 9), so the baseline screen gains actors, categories and lyrics before the real draw, and the baseline estimate grows to about 50 curator hours. All nine attributes count equally in readiness (an experiment). List-entry review (spec FR-49): a band-5 queue of ambiguous, weak and unmatched list entries with five outcomes (this song; this song with attributes to review; not in the catalog, onto a catalog-gap list for the product manager; not a song; can't tell); list-entry items are exempt from the focus filter (FR-06, CLAUDE.md rule 8); the matcher is improved before the queue opens. A list match counts only in popularity, not in readiness. Slices agreed: 8a baseline screen with nine attributes, 8b matcher improvements, then the focus and baseline draws, ending M1; 9 song grader and mark absent, 10 song screen and ranked queue, 11 list-entry review, 12 capacity, as **M1.5**. Baseline labels may be applied to the catalog (spec FR-60; after-cleanup rates from a fresh sample only), built in M1.5. P-14: half the weekly budget goes to the baseline until it is complete. Not built yet.
 
 **Decisions of 2026-12-23 (product owner)**, written into intent.md, spec.md (glossary, FR-11, FR-15, FR-41, FR-43, FR-48, FR-50, FR-52, FR-53, FR-61, FR-62, P-01, P-03, P-08, P-12, P-13, AC-01, AC-03, AC-08, AC-10, open questions 7–9) and design.md (§5.2, §11.1, §11.2, §13, §15, §14.1):
@@ -48,7 +53,7 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-24.
 **Follow-ups** (each with its date; remove a line once done, in the commit that does it):
 - After 2027-01-20: delete the trial backups and exports in `~/verimu-backups` on the Mac (kept 30 days after the trial was deleted; product owner, 2026-12-21).
 - When the product owner sets the DHCP reservation for 10.0.0.179: check the address, then confirm it with the curators (open since 2026-12-20).
-- Daily until done: `vc views search --limit 95` on the server; 1,530 songs left on 2026-12-21, about 16 runs.
+- Daily until done: `vc views search --limit 95` on the server; 1,150 songs left on 2026-12-26, about 13 runs.
 
 ## 1. Scope
 
