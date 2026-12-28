@@ -12,7 +12,17 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
+      # PostgreSQL 19 client tools, so the backup-script tests run against the PostgreSQL 19
+      # test server (they skip when the local pg_dump and pg_restore differ in version).
+      - name: Install PostgreSQL 19 client tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-19
+          echo "/usr/lib/postgresql/19/bin" >> "$GITHUB_PATH"
+      - run: pg_restore --version
       - run: uv sync --locked
       - run: uv run ruff check
       # Database tests start PostgreSQL 19 in Docker through testcontainers.
-      - run: uv run pytest
+      - run: uv run pytest -rs
