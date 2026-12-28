@@ -1,6 +1,6 @@
 # Music player: plan (draft for review)
 
-Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26. Date: 2026-12-25.
+Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26; UI design approved 2026-12-28 (§7.1). Date: 2026-12-25.
 
 ## 1. Goal
 A web music app over the golden catalog, in the style of Apple Music. iOS and Android apps
@@ -350,6 +350,36 @@ A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770
 - No logins while it is on the home network.
 - Tests: the pages render and call the API (browser test on a fixture).
 
+### 7.1 UI design (approved by the product owner, 2026-12-28)
+The mockup: https://claude.ai/artifact/KncxLAUx2MGkUF253atLrz (private to the product owner).
+Later changes are expected to move blocks around, not change the design.
+
+- **Designed for the end user**, someone who will one day pay for the service, not for curators.
+- **Screens:** home, search results, song, artist, film, song not found; and phone layouts of
+  home and song.
+  - Home: search, *Popular now* (by YouTube views), browse by mood (the category list),
+    by decade, artists.
+  - Search results: tabs for all, songs, artists, films and lyrics, with a top result.
+  - Song: credits, categories, lyrics, more from the same film.
+  - Song not found: says the song is not there yet, with suggestions.
+- **Two modes** (product owner, 2026-12-28):
+  - *end user*, the default and the only mode in production;
+  - *internal*, the same screens plus curator details: verified marks, how each value is
+    known, the curator's changes, how a name was linked, and progress counts. A banner and blue
+    labels mark everything internal.
+  - One player setting, off in production, allows internal mode. When it is off the API does not
+    return the internal fields at all, so they never reach a customer's device. This extends
+    §8, 2.
+- **Placeholders** (product owner, 2026-12-28): Profile (a link at the top), Library, Save,
+  Follow and Play are shown but do nothing yet. Picture boxes stand in for album art, which is
+  not expected soon.
+- **Phones:** the web pages work at phone width (menus stack, touch targets at least 44 px).
+  The phone layouts (bottom tabs: Home, Search, Library, Profile; a mini player bar) are the
+  layout the iOS and Android apps will use later.
+- **Script** (product owner, 2026-12-28): the product manager finds the mix of Roman and
+  Devanagari inconsistent. End users will get a language preference that decides whether all
+  text is shown in Roman or in Devanagari.
+
 ## 8. Questions from the plan review
 All decided by the product owner on 2026-12-26:
 1. **After golden: keep syncing.** *Golden* is a status. A golden value may still be corrected by
@@ -373,6 +403,7 @@ All decided by the product owner on 2026-12-26:
    or rate limits, the Release gate NFR-06) is decided later; the schema and API do not change.
    Set the server's DHCP reservation before testers bookmark the app.
 6. **Order:** P1 now; then slice 9 (grading); then P2 and P3; then slices 10 to 12.
+   Changed (product owner, 2026-12-28): P2 and P3 come next, before slice 9, for the executive demo.
 
 ## 9. Operations (product owner's steps)
 - Once: create the `verimu_reader` role (`deploy/sql/roles.sql`, with `sudo`) and put its URL in
