@@ -19,6 +19,7 @@ from verimu.catalog import db
 ROOT = Path(__file__).resolve().parents[3]
 OWNER_PASSWORD = "owner-test"
 APP_PASSWORD = "app-test"
+READER_PASSWORD = "player-test"
 
 def _docker_available() -> bool:
     try:
@@ -47,9 +48,12 @@ def admin_url() -> Iterator[URL]:
         roles_sql = (ROOT / "deploy" / "sql" / "roles.sql").read_text()
         roles_sql = roles_sql.replace(":'owner_password'", f"'{OWNER_PASSWORD}'")
         roles_sql = roles_sql.replace(":'app_password'", f"'{APP_PASSWORD}'")
+        reader_sql = (ROOT / "deploy" / "sql" / "reader_role.sql").read_text()
+        reader_sql = reader_sql.replace(":'reader_password'", f"'{READER_PASSWORD}'")
         admin = create_engine(url, isolation_level="AUTOCOMMIT")
         with admin.connect() as conn:
             conn.connection.driver_connection.execute(roles_sql)
+            conn.connection.driver_connection.execute(reader_sql)
         admin.dispose()
         yield url
 
@@ -65,6 +69,8 @@ def create_catalog_db(admin_url: URL, name: str) -> dict[str, str]:
         "owner": base.set(username="verimu_owner", password=OWNER_PASSWORD)
         .render_as_string(hide_password=False),
         "app": base.set(username="verimu_app", password=APP_PASSWORD)
+        .render_as_string(hide_password=False),
+        "reader": base.set(username="verimu_reader", password=READER_PASSWORD)
         .render_as_string(hide_password=False),
     }
     db.upgrade(urls["owner"])

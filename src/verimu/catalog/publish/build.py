@@ -15,7 +15,7 @@ person known only by the name, not linked (product owner, 2026-12-26).
 
 import hashlib
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -99,6 +99,9 @@ class Attribute:
     decided_at: datetime | None
     value: Any
     matches: Any = None
+    source_value: Any = None
+    """The catalog's value, when the curator corrected it (the internal view's "What the
+    curator changed", plan §7.1)."""
 
 
 @dataclass
@@ -114,6 +117,7 @@ class Song:
     lyrics: list[Lyrics] = field(default_factory=list)
     attributes: dict[str, Attribute] = field(default_factory=dict)
     keys: str = ""
+    title_keys: str = ""
     views: int | None = None
     list_score: int | None = None
 
@@ -214,6 +218,23 @@ def _ids(value: Any, key: str) -> list[int]:
 
 
 def build(song: SongInput, lookup: Lookup, vocabulary: Vocabulary) -> Song:
+    """The published song. An attribute the curator corrected also carries the value the
+    catalog alone would publish, as `source_value`."""
+    out = _build(song, lookup, vocabulary)
+    corrected = [a for a, v in out.attributes.items() if v.answer == "correct"]
+    if corrected:
+        source = _build(replace(song, labels={}), lookup, vocabulary)
+        for a in corrected:
+            out.attributes[a] = replace(out.attributes[a],
+                                        source_value=source.attributes[a].value)
+    return out
+
+
+def _keys(names: list[str | None]) -> str:
+    return " | ".join(dict.fromkeys(k for k in (make_key(n) for n in names if n) if k))
+
+
+def _build(song: SongInput, lookup: Lookup, vocabulary: Vocabulary) -> Song:
     out = Song(song.recording_id, song.reviewed_at, views=song.views,
                list_score=song.list_score)
     labels = song.labels
@@ -313,5 +334,6 @@ def build(song: SongInput, lookup: Lookup, vocabulary: Vocabulary) -> Song:
 
     names = [out.title_en, out.title_dn, out.film.name if out.film else None]
     names += [r.name for _, _, r in out.credits] + out.categories
-    out.keys = " | ".join(dict.fromkeys(k for k in (make_key(n) for n in names if n) if k))
+    out.keys = _keys(names)
+    out.title_keys = _keys([out.title_en, out.title_dn])
     return out

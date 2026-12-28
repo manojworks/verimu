@@ -1,0 +1,26 @@
+# The music player API (intent/music-player/plan.md §6; slice P2). Install to
+# /etc/systemd/system/. Connects as verimu_reader, which can only read the published schema.
+# Listens only on the server's LAN address, over plain HTTP: home network only (plan §8, 5).
+[Unit]
+Description=Verimu music player
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=verimu
+Group=verimu
+WorkingDirectory=/opt/verimu
+# VERIMU_PLAYER_DB_URL, VERIMU_PLAYER_INTERNAL, VERIMU_PLAYER_HOST and VERIMU_PLAYER_PORT.
+# Mode 600, owner verimu.
+EnvironmentFile=/etc/verimu/verimu.env
+ExecStart=/opt/verimu/.venv/bin/verimu player serve --host ${VERIMU_PLAYER_HOST} --port ${VERIMU_PLAYER_PORT}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

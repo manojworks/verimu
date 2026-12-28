@@ -1,6 +1,6 @@
 # Music player: plan (draft for review)
 
-Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26; UI design approved 2026-12-28 (§7.1). Date: 2026-12-25.
+Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26; UI design approved 2026-12-28 (§7.1); P2 built 2026-12-28 (§6.3). Date: 2026-12-25.
 
 ## 1. Goal
 A web music app over the golden catalog, in the style of Apple Music. iOS and Android apps
@@ -42,7 +42,7 @@ Two purposes (product owner, 2026-12-25):
 | Slice | What | Depends on |
 |---|---|---|
 | P1 | Published schema and the sync stage (**done**, 2026-12-26) | slice 13 (Not a song) |
-| P2 | Read API: search and song detail | P1 |
+| P2 | Read API: search and song detail (**done**, 2026-12-28) | P1 |
 | P3 | Web front-end: search box, results, song page | P2 |
 | P4 (later) | Playback | Increment 2 audio linking |
 
@@ -338,6 +338,35 @@ A FastAPI service, `verimu-player`, its own systemd unit and port (proposed 8770
 - Detail returns every column. The service cannot write (role test).
 - Unknown song id gives 404. Empty query gives no results, not an error.
 
+### 6.3 P2 build details (agreed by the product owner, 2026-12-28; built)
+- **Package** `src/verimu/player/`: `queries.py` (what each screen reads), `app.py` (FastAPI),
+  `config.py`, `cli.py`. Command `verimu player serve`; service `verimu-player`, port 8770.
+- **Role** `verimu_reader` (`deploy/sql/reader_role.sql`, once per cluster, by a superuser):
+  SELECT on `published` only. Its connections are also read-only.
+- **Endpoints**, one per screen of the approved design (§7.1):
+  - `/api/config`: whether the internal view is available;
+  - `/api/home`: popular songs (by views), categories with song counts, decades, artists;
+  - `/api/search?q=&type=all|songs|artists|films|lyrics&limit=`: a top result, songs (with
+    `match`: title or credits), artists, films, lyrics (with a snippet); *did you mean*
+    suggestions when nothing matches;
+  - `/api/songs/{id}`, `/api/people/{id}`, `/api/films/{id}`;
+  - `/api/categories`, `/api/categories/{id}`, `/api/decades`, `/api/decades/{1960}`, paged.
+- **Search** (§6.1): the query becomes a comparison key, so script and spelling do not
+  matter. Trigram word similarity of at least 0.6 (PostgreSQL's default); title matches rank
+  first. Lyrics use full-text search, with no folding.
+- **Both scripts** in every name and title: `{"en": ..., "dn": ...}` (§7.2).
+- **Internal view** (§7.1): `?internal=true` adds an `internal` block (status, views, every
+  attribute's origin and evidence, the curator's changes, lyrics verdicts, the change log, link
+  state, the summary counts) only when `VERIMU_PLAYER_INTERNAL` is on. Off by default.
+- **Migration 0012:** `pg_trgm` (in `published`) and search indexes; `song_search.title_keys`;
+  `song_attribute.source_value`, the value the catalog alone would publish, kept only when the
+  curator corrected the attribute; `published.summary` (product owner, 2026-12-28), one row of
+  catalog and reviewed counts with popular and long-tail side by side (CLAUDE.md rule 9),
+  written by the sync. The player cannot read the catalog, so the counts come through here.
+  The internal *in the catalog, not yet reviewed* lookup on *Song not found* is dropped: it
+  would need every catalog title in `published` (product owner, 2026-12-28).
+- The first publish after migration 0012 changes every song once (new keys and source values).
+
 ## 7. P3: web front-end
 - A single search box at the top; results as you type; a song page with title in both scripts,
   film, year, credits (each person a link to a search), categories, and lyrics with a script
@@ -379,6 +408,21 @@ Later changes are expected to move blocks around, not change the design.
 - **Script** (product owner, 2026-12-28): the product manager finds the mix of Roman and
   Devanagari inconsistent. End users will get a language preference that decides whether all
   text is shown in Roman or in Devanagari.
+
+### 7.2 Script (product owner, 2026-12-28)
+- A value is shown in the preferred script when it exists in it; otherwise in the other
+  script. Never blank, and never machine-made text.
+- Lyrics in one script only: shown, with a quiet line ("Lyrics available in English letters
+  only") and the script switch greyed out. No lyrics: "Lyrics not available yet".
+- Search ignores the preference: both scripts find the song.
+- The internal view marks each fallback (for example, "no Devanagari name yet").
+- **English letters are the default.** On 2026-12-28 every published title, name and film had
+  a Roman form, but no person or film had a Devanagari one (34 of 39 titles in both scripts;
+  26 songs with lyrics in both, 6 Roman only, 7 none).
+- **Devanagari names wait for M2** (transliteration proposals, verified before they are
+  published). No automatic spelling for display: Hindi names are ambiguous in Roman letters,
+  and a wrong spelling costs trust. How the Devanagari choice appears until then (marked
+  *coming soon*, or in the internal view only) is settled with the P3 plan.
 
 ## 8. Questions from the plan review
 All decided by the product owner on 2026-12-26:

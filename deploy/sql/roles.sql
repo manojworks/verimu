@@ -2,6 +2,7 @@
 --   psql -v owner_password=... -v app_password=... -f deploy/sql/roles.sql
 -- Then create the database owned by verimu_owner:
 --   CREATE DATABASE verimu_catalog OWNER verimu_owner;
+-- then create the music player's role (deploy/sql/reader_role.sql),
 -- and run `verimu catalog db upgrade`.
 
 -- Owns the schema and runs migrations.

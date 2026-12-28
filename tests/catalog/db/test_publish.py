@@ -9,6 +9,7 @@ from verimu.catalog import stages
 from verimu.catalog.model import published as P
 from verimu.catalog.model.tables import baseline_member, pipeline_run, review_item
 from verimu.catalog.model.tables import person as catalog_person
+from verimu.catalog.model.tables import recording as catalog_recording
 from verimu.catalog.normalize import categories as C
 from verimu.catalog.normalize import comparison_key as key
 from verimu.catalog.publish.build import Ref
@@ -165,3 +166,42 @@ def test_a_name_linked_later_keeps_its_published_id(client, drawn):  # noqa: F81
                        Ref(pid, "Nobody New", key("Nobody New"), "credited")) == before
         assert conn.execute(select(P.person.c.linked).where(P.person.c.id == before)
                             ).scalar_one() is True
+
+
+def test_a_corrected_attribute_keeps_the_catalog_value_and_the_title_has_its_own_keys(
+        client, drawn):  # noqa: F811
+    """Slice P2: `source_value` feeds the internal view's "What the curator changed"
+    (plan §7.1); `title_keys` ranks title matches first (plan §6.1)."""
+    item = first_item(drawn)
+    review(client, item)
+    rid = rid_of(drawn, item)
+    stages.publish(drawn, VOCAB)
+    with drawn.connect() as conn:
+        rows = {r.attribute: r for r in conn.execute(
+            select(P.song_attribute).where(P.song_attribute.c.song_id == rid))}
+        search = conn.execute(select(P.song_search).where(P.song_search.c.song_id == rid)).one()
+        title = conn.execute(select(P.song.c.title_en).where(P.song.c.id == rid)).scalar_one()
+    year = rows["release_year"]
+    assert (year.answer, year.value) == ("correct", 1961)
+    assert year.source_value != 1961  # the catalog's own year
+    assert [p["name"] for p in rows["singers"].source_value] != ["Geeta Dutt", "Nobody New"]
+    assert rows["title"].answer == "confirm" and rows["title"].source_value is None
+    assert search.title_keys == key(title) and key("Geeta Dutt") not in search.title_keys
+
+
+def test_the_summary_counts_the_catalog_and_the_reviewed_songs(client, drawn):  # noqa: F811
+    """Slice P2 (product owner, 2026-12-28): one row of counts for the internal view."""
+    stages.publish(drawn, VOCAB)
+    with drawn.connect() as conn:
+        first = conn.execute(select(P.summary)).one()
+        recordings = conn.execute(select(func.count()).select_from(catalog_recording)
+                                  ).scalar_one()
+    assert (first.catalog_songs, first.reviewed) == (recordings, 0)
+    review(client, first_item(drawn))
+    r = stages.publish(drawn, VOCAB)
+    assert r["summary_written"]["reviewed"] == 1
+    with drawn.connect() as conn:
+        row = conn.execute(select(P.summary)).one()
+    assert row.reviewed == 1 and row.reviewed_popular + row.reviewed_long_tail <= 1
+    assert row.catalog_popular + row.catalog_long_tail <= row.catalog_songs
+    assert stages.publish(drawn, VOCAB)["unchanged"]

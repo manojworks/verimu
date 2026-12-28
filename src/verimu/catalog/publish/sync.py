@@ -21,6 +21,7 @@ from verimu.catalog.model.tables import (
     decision,
     field_value,
     popularity,
+    recording,
     review_item,
 )
 from verimu.catalog.normalize import KEY_VERSION
@@ -39,7 +40,8 @@ from verimu.catalog.review import view
 
 STATUS = "reviewed"
 """Until the grader exists (slice 9), every published song is *reviewed*."""
-_ATTR_COLUMNS = ("origin", "answer", "evidence_kind", "decided_at", "value", "matches")
+_ATTR_COLUMNS = ("origin", "answer", "evidence_kind", "decided_at", "value", "matches",
+                 "source_value")
 TYPED_POSITION = 1000
 
 
@@ -154,6 +156,30 @@ def _category_rows(vocabulary: Vocabulary, songs: dict[int, Song]) -> dict[str, 
     return rows
 
 
+SUMMARY_COUNTS = ("catalog_songs", "catalog_popular", "catalog_long_tail", "reviewed",
+                  "reviewed_popular", "reviewed_long_tail")
+
+
+def summary(conn: Connection, reviewed: list[int]) -> dict[str, int]:
+    """Catalog counts for the player's internal view (migration 0012). Popular and long-tail
+    come from the latest segment run, always side by side (CLAUDE.md rule 9). Records marked
+    *not a song* are left out."""
+    excluded = view.not_songs(conn)
+    songs = conn.execute(select(func.count()).select_from(recording)).scalar_one()
+    latest = select(func.max(popularity.c.run_id)).scalar_subquery()
+    q = (select(popularity.c.recording_id, popularity.c.segment)
+         .where(popularity.c.run_id == latest))
+    segment = {r.recording_id: r.segment for r in conn.execute(q)
+               if r.recording_id not in excluded}
+    counts = {"catalog_songs": songs - len(excluded),
+              "catalog_popular": sum(1 for v in segment.values() if v == "popular"),
+              "catalog_long_tail": sum(1 for v in segment.values() if v == "long_tail"),
+              "reviewed": len(reviewed)}
+    counts["reviewed_popular"] = sum(1 for r in reviewed if segment.get(r) == "popular")
+    counts["reviewed_long_tail"] = sum(1 for r in reviewed if segment.get(r) == "long_tail")
+    return counts
+
+
 @dataclass
 class Plan:
     songs: dict[int, Song]
@@ -165,10 +191,13 @@ class Plan:
     """Category rows to insert or update: name -> (kind, position)."""
     old: dict[tuple[int, str], Any] = field(default_factory=dict)
     """Published attribute values before the sync, for the change log."""
+    summary: dict[str, int] | None = None
+    """The counts to write, when they differ from the published ones."""
 
     @property
     def empty(self) -> bool:
-        return not (self.new or self.changed or self.removed or self.categories)
+        return not (self.new or self.changed or self.removed or self.categories
+                    or self.summary)
 
     def report(self) -> dict[str, Any]:
         links: dict[str, list[str]] = {"by_name": [], "unlinked": []}
@@ -180,6 +209,7 @@ class Plan:
         return {"published": len(self.songs), "added": len(self.new),
                 "changed": len(self.changed), "removed": len(self.removed),
                 "categories_written": len(self.categories),
+                "summary_written": self.summary,
                 "matched_by_name": links["by_name"], "unlinked": links["unlinked"]}
 
 
@@ -209,7 +239,7 @@ def plan(conn: Connection, vocabulary: Vocabulary) -> Plan:
         sr = search.get(sid)
         if sr is None or (sr.views, sr.list_score) != (s.views, s.list_score):
             diff.append("popularity")
-        elif sr.keys != s.keys:
+        elif (sr.keys, sr.title_keys) != (s.keys, s.title_keys):
             diff.append("search")
         if diff:
             p.changed[sid] = sorted(set(diff))
@@ -217,6 +247,10 @@ def plan(conn: Connection, vocabulary: Vocabulary) -> Plan:
     existing = {r.name: (r.kind, r.position) for r in conn.execute(select(P.category))}
     p.categories = {n: v for n, v in _category_rows(vocabulary, songs).items()
                     if existing.get(n) != v}
+    counts = summary(conn, sorted(songs))
+    row = conn.execute(select(P.summary)).first()
+    if row is None or any(getattr(row, k) != v for k, v in counts.items()):
+        p.summary = counts
     return p
 
 
@@ -269,7 +303,7 @@ def _write_song(conn: Connection, s: Song, run_id: int, categories: dict[str, in
              "problem": x.problem} for x in s.lyrics])
     lyrics = s.lyrics_text
     conn.execute(insert(P.song_search).values(
-        song_id=s.id, keys=s.keys, views=s.views, list_score=s.list_score,
+        song_id=s.id, keys=s.keys, title_keys=s.title_keys, views=s.views, list_score=s.list_score,
         lyrics=func.to_tsvector("simple", lyrics) if lyrics else None))
     conn.execute(insert(P.song_attribute), [
         {"song_id": s.id, "attribute": a, **_attr_row(v)} for a, v in s.attributes.items()])
@@ -301,5 +335,9 @@ def apply(conn: Connection, p: Plan, run_id: int, change_log: bool = True) -> No
         conn.execute(delete(P.song).where(P.song.c.id == sid))
         changes.append({"song_id": sid, "attribute": "song", "old_value": title,
                         "new_value": None, "reason": "removed"})
+    if p.summary is not None:
+        row = {**p.summary, "run_id": run_id, "updated_at": func.now()}
+        conn.execute(pg_insert(P.summary).values(id=1, **row)
+                     .on_conflict_do_update(index_elements=[P.summary.c.id], set_=row))
     if change_log and changes:
         conn.execute(insert(P.song_change), [{**c, "run_id": run_id} for c in changes])

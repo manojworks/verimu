@@ -14,8 +14,9 @@ Requirement IDs in code, tests and commits refer to these files.
 ## Commands
 - `uv sync`: install.
 - `uv run ruff check`: lint (line length 100).
-- `uv run pytest`: all tests. Database tests (`tests/catalog/db`, marker `db`) start PostgreSQL 19 through testcontainers (another image: `VERIMU_TEST_PG_IMAGE`), so Docker must be running. Otherwise they are skipped, not failed.
+- `uv run pytest`: all tests. Database tests (`tests/catalog/db`, `tests/player/db`, marker `db`) start PostgreSQL 19 through testcontainers (another image: `VERIMU_TEST_PG_IMAGE`), so Docker must be running. Otherwise they are skipped, not failed.
 - `uv run verimu catalog --help`: the CLI. One command per pipeline stage (`db upgrade`, `survey`, `ingest`, `snapshot freeze`, `seed`, `categories`, `publish`, `views`, `lists`, `segment`, `focus`, `baseline`, `export trial`, `import trial`, `curator`, `serve`).
+- `uv run verimu player serve`: the music player API (`intent/music-player/plan.md`).
 - CI (`.github/workflows/ci.yml`) runs ruff and pytest on every push.
 - Deployment: `deploy/RUNBOOK.md` (server setup, ingest, cutover from the trial, draws).
 
@@ -25,6 +26,7 @@ Requirement IDs in code, tests and commits refer to these files.
   - `history/`: runs and snapshots.
   - `adapters/`, `normalize/`, `seed/`, `popularity/`, `registry/`.
   - `review/`: the curator web app (FastAPI, Jinja2, HTMX).
+- `src/verimu/player/` is the music player API. It reads only the `published` schema, as `verimu_reader`.
 - Later code bases are sibling packages under `src/verimu/`. They read the catalog only through its export or public views.
 - Configuration comes from `.env` (see `.env.example`). Source column mapping is in `config/source_mapping.yaml`.
 

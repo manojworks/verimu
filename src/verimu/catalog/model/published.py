@@ -86,6 +86,7 @@ song_search = Table(
     "song_search", metadata,
     Column("song_id", BigInteger, primary_key=True),
     Column("keys", Text, nullable=False),
+    Column("title_keys", Text, nullable=False),
     Column("lyrics", TSVECTOR),
     Column("views", BigInteger),
     Column("list_score", Integer),
@@ -101,6 +102,7 @@ song_attribute = Table(
     Column("decided_at", DateTime(timezone=True)),
     Column("value", JSONB(none_as_null=True)),
     Column("matches", JSONB(none_as_null=True)),
+    Column("source_value", JSONB(none_as_null=True)),
 )
 
 song_change = Table(
@@ -115,9 +117,23 @@ song_change = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 
+summary = Table(
+    "summary", metadata,
+    Column("id", SmallInteger, primary_key=True),
+    Column("catalog_songs", Integer, nullable=False),
+    Column("catalog_popular", Integer, nullable=False),
+    Column("catalog_long_tail", Integer, nullable=False),
+    Column("reviewed", Integer, nullable=False),
+    Column("reviewed_popular", Integer, nullable=False),
+    Column("reviewed_long_tail", Integer, nullable=False),
+    Column("run_id", BigInteger, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+"""One row of catalog counts for the player's internal view (migration 0012)."""
+
 PROJECTION_TABLES: tuple[str, ...] = (
     "film", "person", "category", "song", "song_credit", "song_category", "song_lyrics",
-    "song_search", "song_attribute",
+    "song_search", "song_attribute", "summary",
 )
 """Rebuilt from the catalog by the sync; the app role may update them."""
 

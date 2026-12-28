@@ -151,3 +151,18 @@ The `published` schema holds the reviewed songs (`intent/music-player/plan.md` �
 
 Logs: `journalctl -u verimu-publish`. To stop writing the change log (production), set
 `VERIMU_PUBLISH_CHANGE_LOG=false` in `/etc/verimu/verimu.env`.
+
+## 7. Music player API (slice P2)
+The player reads the published schema only, as `verimu_reader` (`intent/music-player/plan.md`
+§3, §6). Steps with `sudo` are the product owner's.
+
+| Step | Command | Check |
+|---|---|---|
+| Reader role (once, sudo) | `sudo -u postgres psql -v reader_password=... -f /opt/verimu/deploy/sql/reader_role.sql` | `CREATE ROLE` |
+| Environment (sudo) | add to `/etc/verimu/verimu.env`: `VERIMU_PLAYER_DB_URL=postgresql+psycopg://verimu_reader:...@localhost:5432/verimu_catalog`, `VERIMU_PLAYER_HOST=<lan-address>`, `VERIMU_PLAYER_PORT=8770`, `VERIMU_PLAYER_INTERNAL=true` (testing only; leave it out in production) | |
+| Pull and migrate | `vc db upgrade` | migration 0012 applied; it stops with a message if the reader role is missing |
+| Publish | `vc publish` | every song changed once (new search keys and source values), summary written |
+| Service (sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-player.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now verimu-player` | `curl -s http://<lan-address>:8770/api/config` prints `{"internal_available":true}` |
+
+The API's own documentation: `http://<lan-address>:8770/api/docs`. Logs: `journalctl -u
+verimu-player`. Choose the reader password now; it goes only in the environment file (rule 11).
