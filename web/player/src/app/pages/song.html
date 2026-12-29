@@ -1,0 +1,133 @@
+@if (song(); as s) {
+  <section class="hero-detail">
+    <v-art class="hero-art" [id]="s.id" />
+    <div class="hero-text">
+      <span class="kicker">Song</span>
+      <h1><v-name [name]="s.title" /></h1>
+      @if (second(); as o) { <p class="second" [class.deva]="o.script === 'dn'">{{ o.text }}</p> }
+      <p class="meta">
+        @for (p of s.singers; track p.id; let last = $last) {<a [routerLink]="['/people', p.id]"><v-name [name]="p.name" /></a>@if (!last) {, }}
+        @if (s.film; as f) { · <a [routerLink]="['/films', f.id]"><v-name [name]="f.name" /></a>}
+        @if (s.year) { · {{ s.year }}}
+      </p>
+      @if (view.internal() && s.internal; as i) {
+        <span class="internal-text status-line">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg>
+          {{ status(i.status) }}@if (i.reviewed_at) { {{ date(i.reviewed_at) }}}@if (i.publish_run) { · published in run {{ i.publish_run }}}@if (i.views !== null) { · {{ i.views.toLocaleString('en-IN') }} views}@if (i.list_score) { · list score {{ i.list_score }}}
+        </span>
+      }
+      <div class="actions">
+        <button type="button" class="btn-primary pill-btn" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="#121316" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>Play · coming soon</button>
+        <button type="button" class="round-btn" aria-label="Save to library (coming soon)" aria-disabled="true" title="Coming soon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E6E7EA" stroke-width="2" aria-hidden="true"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"></path></svg></button>
+        <button type="button" class="round-btn" aria-label="Share" (click)="share(s)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E6E7EA" stroke-width="2" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"></path></svg></button>
+        @if (view.internal()) {
+          <button type="button" class="internal-btn" [attr.aria-pressed]="showWhy()" (click)="showWhy.set(!showWhy())">
+            {{ showWhy() ? 'Hide how we know' : 'How we know' }}</button>
+        }
+        <span class="muted small" aria-live="polite">{{ shared() }}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="h-credits">
+    <h2 id="h-credits">Credits</h2>
+    <div class="grid credits">
+      @for (r of credits(); track r.label) {
+        <div class="credit">
+          <span class="credit-label">{{ r.label }}</span>
+          <span class="credit-value">
+            @if (r.people) {
+              @for (p of r.people; track p.id; let last = $last) {<a [routerLink]="['/people', p.id]"><v-name [name]="p.name" /></a>@if (!last) {, }}
+            } @else if (r.film) {
+              <a [routerLink]="['/films', r.film.id]"><v-name [name]="r.film.name" /></a>
+            } @else { {{ r.value }} }
+          </span>
+          @if (view.internal()) {
+            <span class="small" [class.internal-text]="r.mark.verified" [class.muted]="!r.mark.verified">{{ r.mark.text }}</span>
+            @if (showWhy()) { <span class="small muted why">{{ r.why }}</span> }
+          }
+        </div>
+      }
+    </div>
+    @if (s.categories.length || view.internal()) {
+      <div class="chips">
+        @for (c of s.categories; track c.id) {
+          <a class="chip" [routerLink]="['/moods', c.id]">{{ c.name }}</a>
+        }
+        @if (view.internal()) {
+          <span class="small" [class.internal-text]="categoriesMark().verified" [class.muted]="!categoriesMark().verified">Categories: {{ categoriesMark().text }}</span>
+        }
+      </div>
+    }
+  </section>
+
+  @if (view.internal() && s.internal?.curator_changes?.length) {
+    <section class="internal-panel" aria-labelledby="h-changes">
+      <h2 id="h-changes">What the curator changed</h2>
+      <div class="grid changes">
+        @for (c of s.internal!.curator_changes; track c.attribute) {
+          <div class="change">
+            <span class="credit-label">{{ ATTRIBUTE[c.attribute] ?? c.attribute }}</span>
+            <span class="before">{{ show(c.before) }}</span>
+            <span class="after">{{ show(c.after) }}</span>
+          </div>
+        }
+      </div>
+      <p class="small muted">The source data is kept as it was; these are the curator's corrections.</p>
+    </section>
+  }
+
+  <section class="block" aria-labelledby="h-lyrics">
+    <div class="heading-row">
+      <h2 id="h-lyrics">Lyrics</h2>
+      @if (lyricsScript()) {
+        <div class="segmented" role="group" aria-label="Lyrics script">
+          <button type="button" [attr.aria-pressed]="lyricsScript() === 'roman'" [disabled]="!s.lyrics.roman" (click)="setLyrics('roman')">English letters</button>
+          <button type="button" class="deva" [attr.aria-pressed]="lyricsScript() === 'devanagari'" [disabled]="!s.lyrics.devanagari" (click)="setLyrics('devanagari')">देवनागरी</button>
+        </div>
+      }
+      @if (view.internal() && s.internal; as i) {
+        @for (l of ['roman', 'devanagari']; track l) {
+          @if (i.lyrics[l]; as v) {
+            <span class="small internal-text">{{ l === 'roman' ? 'English letters' : 'Devanagari' }}: {{ VERDICT[v.verdict] ?? v.verdict }}@if (v.problem) { ({{ v.problem }})}</span>
+          }
+        }
+      }
+    </div>
+    @if (lyricsText(); as t) {
+      @if (!lyricsBoth()) {
+        <p class="small muted">Lyrics available in {{ lyricsScript() === 'roman' ? 'English letters' : 'Devanagari' }} only</p>
+      }
+      <div class="lyrics" [class.deva]="lyricsScript() === 'devanagari'">{{ t }}</div>
+    } @else {
+      <p class="muted">Lyrics not available yet</p>
+    }
+  </section>
+
+  @if (s.more_from_film.length && s.film; as f) {
+    <section class="block" aria-labelledby="h-more">
+      <h2 id="h-more">More from <v-name [name]="f.name" /></h2>
+      <div class="grid tiles">
+        @for (m of s.more_from_film; track m.id) { <v-song-tile [song]="m" [showFilm]="false" /> }
+      </div>
+    </section>
+  }
+
+  @if (view.internal() && s.internal?.history?.length) {
+    <details class="internal-panel history">
+      <summary>Change log ({{ s.internal!.history.length }})</summary>
+      <ul>
+        @for (h of s.internal!.history; track $index) {
+          <li><span class="muted">{{ date(h.at) }} · run {{ h.run_id }}</span> {{ ATTRIBUTE[h.attribute] ?? h.attribute }}: {{ h.reason }}</li>
+        }
+      </ul>
+    </details>
+  }
+} @else if (data().status === 'notfound') {
+  <v-nothing heading="We don't have that song yet." />
+} @else if (data().status === 'error') {
+  <p class="error">This song can't be loaded just now. Please try again in a moment.</p>
+}

@@ -164,5 +164,10 @@ The player reads the published schema only, as `verimu_reader` (`intent/music-pl
 | Publish | `vc publish` | every song changed once (new search keys and source values), summary written |
 | Service (sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-player.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now verimu-player` | `curl -s http://<lan-address>:8770/api/config` prints `{"internal_available":true}` |
 
+Web pages (slice P3): `http://<lan-address>:8770/`. They are built on the Mac and committed, so the
+server needs no Node. After a pull that changes the player (its code or `src/verimu/player/web/`):
+`sudo systemctl restart verimu-player`, then open the page and check the player bar at the bottom says
+*Playback coming soon*.
+
 The API's own documentation: `http://<lan-address>:8770/api/docs`. Logs: `journalctl -u
 verimu-player`. Choose the reader password now; it goes only in the environment file (rule 11).

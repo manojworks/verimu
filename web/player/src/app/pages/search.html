@@ -1,0 +1,102 @@
+<div class="phone-only search-phone"><v-search-box inputId="q-phone" [autofocus]="!query()" /></div>
+
+@if (!query()) {
+  <section class="hint">
+    <h1>Search</h1>
+    <p class="lead">Find songs by title, film, singer, music director, lyricist or a line of the lyrics, in English letters or हिंदी.</p>
+  </section>
+} @else {
+  <div class="chips tabs-row" role="tablist" aria-label="Result type">
+    @for (t of tabs; track t.type) {
+      <a class="chip tab" role="tab" [attr.aria-selected]="kind() === t.type" [class.selected]="kind() === t.type"
+         routerLink="/search" [queryParams]="{ type: t.type === 'all' ? null : t.type }" queryParamsHandling="merge" replaceUrl>{{ t.label }}</a>
+    }
+  </div>
+
+  @if (result().value; as r) {
+    @if (empty()) {
+      <v-nothing [heading]="'We don’t have “' + query() + '” yet.'" [suggestions]="r.suggestions" />
+    } @else {
+      @if (kind() === 'all') {
+        <div class="split">
+          @if (r.top; as top) {
+            <section class="top-result" aria-labelledby="h-top">
+              <h2 id="h-top">Top result</h2>
+              @switch (top.kind) {
+                @case ('song') {
+                  <a class="card top-card" [routerLink]="['/songs', top.item.id]">
+                    <v-art class="top-art" [id]="top.item.id" />
+                    <span class="top-name"><v-name [name]="top.item.title" /></span>
+                    <span class="muted"><span class="pill">Song</span>
+                      @for (s of top.item.singers.slice(0, 2); track s.id; let last = $last) { <v-name [name]="s.name" />@if (!last) {,} }</span>
+                  </a>
+                }
+                @case ('artist') {
+                  <a class="card top-card" [routerLink]="['/people', top.item.id]">
+                    <v-art class="top-art" [id]="top.item.id" shape="round"><span class="initials">{{ initials(r) }}</span></v-art>
+                    <span class="top-name"><v-name [name]="top.item.name" /></span>
+                    <span class="muted"><span class="pill">Artist</span> {{ ROLE[top.item.roles[0]] }} · {{ top.item.songs }} {{ top.item.songs === 1 ? 'song' : 'songs' }}</span>
+                  </a>
+                }
+                @case ('film') {
+                  <a class="card top-card" [routerLink]="['/films', top.item.id]">
+                    <v-art class="top-art" [id]="top.item.id" />
+                    <span class="top-name"><v-name [name]="top.item.name" /></span>
+                    <span class="muted"><span class="pill">Film</span> {{ top.item.year ?? '' }}</span>
+                  </a>
+                }
+              }
+            </section>
+          }
+          @if (r.songs.length) {
+            <section class="songs-col" aria-labelledby="h-songs">
+              <h2 id="h-songs">Songs</h2>
+              <div class="rows">@for (s of r.songs; track s.id) { <v-song-row [song]="s" /> }</div>
+            </section>
+          }
+        </div>
+        @if (r.artists.length) {
+          <section class="block" aria-labelledby="h-artists">
+            <h2 id="h-artists">Artists</h2>
+            <div class="artists scroll-phone">@for (a of r.artists; track a.id) { <v-artist-tile [artist]="a" /> }</div>
+          </section>
+        }
+        @if (r.films.length) { <ng-container *ngTemplateOutlet="films; context: { $implicit: r }" /> }
+        @if (r.lyrics.length) {
+          <section class="block" aria-labelledby="h-lyrics">
+            <h2 id="h-lyrics">In the lyrics</h2>
+            <div class="rows">@for (s of r.lyrics; track s.id) { <v-song-row [song]="s" /> }</div>
+          </section>
+        }
+      } @else if (kind() === 'songs') {
+        <div class="rows block">@for (s of r.songs; track s.id) { <v-song-row [song]="s" /> }</div>
+      } @else if (kind() === 'artists') {
+        <div class="artists block">@for (a of r.artists; track a.id) { <v-artist-tile [artist]="a" /> }</div>
+      } @else if (kind() === 'films') {
+        <ng-container *ngTemplateOutlet="films; context: { $implicit: r }" />
+      } @else {
+        <div class="rows block">@for (s of r.lyrics; track s.id) { <v-song-row [song]="s" /> }</div>
+      }
+      @if (view.internal()) {
+        <p class="internal-panel note">Search covers published songs only. Spelling and script do not matter: Roman and Devanagari spellings find the same names. Ties are broken by popularity (YouTube views).</p>
+      }
+    }
+  } @else if (result().status === 'error') {
+    <p class="error">Search isn't available just now. Please try again in a moment.</p>
+  }
+}
+
+<ng-template #films let-r>
+  <section class="block" aria-labelledby="h-films">
+    <h2 id="h-films">Films</h2>
+    <div class="grid tiles">
+      @for (f of r.films; track f.id) {
+        <a class="tile" [routerLink]="['/films', f.id]">
+          <v-art [id]="f.id" />
+          <span class="tile-title"><v-name [name]="f.name" /></span>
+          <span class="tile-sub">Film@if (f.year) { · {{ f.year }}} · {{ f.songs }} {{ f.songs === 1 ? 'song' : 'songs' }}</span>
+        </a>
+      }
+    </div>
+  </section>
+</ng-template>

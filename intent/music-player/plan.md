@@ -1,6 +1,6 @@
 # Music player: plan (draft for review)
 
-Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26; UI design approved 2026-12-28 (§7.1); P2 built 2026-12-28 (§6.3). Date: 2026-12-25.
+Author: Manoj Saxena. Status: **reviewed** (product owner, 2026-12-26); P1 built 2026-12-26; UI design approved 2026-12-28 (§7.1); P2 built 2026-12-28 (§6.3); P3 built 2026-12-29 (§7.3). Date: 2026-12-25.
 
 ## 1. Goal
 A web music app over the golden catalog, in the style of Apple Music. iOS and Android apps
@@ -43,7 +43,7 @@ Two purposes (product owner, 2026-12-25):
 |---|---|---|
 | P1 | Published schema and the sync stage (**done**, 2026-12-26) | slice 13 (Not a song) |
 | P2 | Read API: search and song detail (**done**, 2026-12-28) | P1 |
-| P3 | Web front-end: search box, results, song page | P2 |
+| P3 | Web front-end: search box, results, song page (**done**, 2026-12-29) | P2 |
 | P4 (later) | Playback | Increment 2 audio linking |
 
 Each slice is one commit with its code, tests and docs, and is agreed before it starts.
@@ -424,6 +424,42 @@ Later changes are expected to move blocks around, not change the design.
   and a wrong spelling costs trust. How the Devanagari choice appears until then (marked
   *coming soon*, or in the internal view only) is settled with the P3 plan.
 
+### 7.3 P3 build details (agreed by the product owner, 2026-12-29; built)
+- **Pages**, one address each, so any page can be bookmarked or shared: `/` home, `/search?q=&type=`,
+  `/songs/:id`, `/people/:id`, `/films/:id`, `/moods/:id`, `/decades/:year`; anything else shows
+  *not found*. Mood and decade lists were not drawn in the mockup; they reuse the song list of
+  the results page (product owner, 2026-12-29).
+- **Results as you type**, a quarter of a second after the last key.
+- **Player bar on every width** (product owner, 2026-12-29): *Playback coming soon*, with the
+  last song opened. Web and phone share the same UX; phones also get bottom tabs (Home, Search,
+  Library, Profile). Below 700 px the phone layout is used; touch targets are at least 44 px.
+- **Placeholders** as in §7.1: Profile, Library, Save, Follow and Play do nothing yet; plain colour
+  boxes stand in for album art. Share works: the phone's share sheet, or the link copied.
+- **The internal switch** (product owner, 2026-12-29): in the header on every page, only when
+  `VERIMU_PLAYER_INTERNAL` allows it. One tap switches the page in place; the browser remembers
+  it; `?view=internal` or `?view=user` in a link sets it. Web and phone the same.
+- **Script** (§7.2; product owner, 2026-12-29): English letters for end users until M2. The
+  Devanagari choice is offered only in the internal view (in its banner), to test fallbacks,
+  which are marked there. The lyrics keep their own switch for everyone.
+- **Tools** (product owner, 2026-12-29): Angular 22 (standalone components, signals, router,
+  HTTP client), Node 24 on the build machine only. Plain CSS with shared design tokens, no
+  Tailwind and no component library. Fonts (Inter, Space Grotesk, Noto Sans Devanagari) are
+  served with the app, Latin and Devanagari sets only. Capacitor could later wrap the same app;
+  React Native or native apps would reuse the API only.
+- **Build and serving** (product owner, 2026-12-29): source in `web/player/`, built on the Mac
+  (`npm run build`) into `src/verimu/player/web/` and committed; `verimu-player` serves it on
+  the same port, with hashed files cached for a year and the page itself never cached. CI
+  rebuilds and fails if the committed build is stale. The server needs no Node: pull and
+  restart `verimu-player`.
+- **Tests:** browser tests (`tests/player/browser`, Playwright and Chromium) at desktop and phone
+  sizes, against the real API and PostgreSQL, as production (internal not allowed) and as for
+  testers. They cover each screen and its links, search in both scripts and with misspellings,
+  the script rule and lyrics notes, the placeholders and player bar, that no internal field
+  reaches the browser in production, the switch and its memory, and phone layout and touch
+  sizes.
+- **Open after P3** (product owner, 2026-12-29): the floating player bar covers page content
+  while scrolling; to be fixed with the other findings of a full UX review.
+
 ## 8. Questions from the plan review
 All decided by the product owner on 2026-12-26:
 1. **After golden: keep syncing.** *Golden* is a status. A golden value may still be corrected by
@@ -454,3 +490,4 @@ All decided by the product owner on 2026-12-26:
   `/etc/verimu/verimu.env` (`VERIMU_PLAYER_DB_URL`).
 - Per slice: pull, `vc db upgrade` (P1), restart the services.
 - P2: install and start `verimu-player` (`sudo systemctl enable --now verimu-player`).
+- P3: pull, then `sudo systemctl restart verimu-player`. The pages are at http://10.0.0.179:8770/.

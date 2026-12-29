@@ -24,5 +24,23 @@ jobs:
       - run: pg_restore --version
       - run: uv sync --locked
       - run: uv run ruff check
+      # The player's web pages (music player plan §7.3): built on the Mac and committed, so
+      # the server needs no Node. Rebuild here and fail if the committed build is stale.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/player/package-lock.json
+      - run: npm ci
+        working-directory: web/player
+      - run: npm run build
+        working-directory: web/player
+      - name: The committed web build matches the source
+        run: |
+          git status --porcelain -- src/verimu/player/web
+          test -z "$(git status --porcelain -- src/verimu/player/web)" || {
+            echo "Rebuild the pages (cd web/player && npm run build) and commit them."; exit 1; }
+      # Browser tests of the pages drive Chromium through Playwright.
+      - run: uv run playwright install --with-deps chromium
       # Database tests start PostgreSQL 19 in Docker through testcontainers.
       - run: uv run pytest -rs

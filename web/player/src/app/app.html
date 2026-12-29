@@ -1,0 +1,62 @@
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="top-in">
+    <a class="logo" routerLink="/">Verimu</a>
+    <nav class="top-nav desktop-only" aria-label="Main">
+      <a routerLink="/" routerLinkActive="current" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+      <a routerLink="/" fragment="moods">Browse</a>
+      <button type="button" class="link-like" aria-disabled="true" title="Coming soon">Library</button>
+    </nav>
+    @if (!onHome()) {
+      <div class="top-search desktop-only"><v-search-box inputId="q-top" /></div>
+    }
+    <div class="top-end">
+      @if (view.available()) {
+        <button type="button" class="switch" role="switch" [attr.aria-checked]="view.internal()"
+                aria-label="Internal view" (click)="view.toggle()">
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+          <span class="desktop-only">Internal view</span><span class="phone-only">Internal</span>
+        </button>
+      }
+      <button type="button" class="profile" aria-disabled="true" title="Coming soon" aria-label="Profile">
+        <span class="profile-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E6E7EA" stroke-width="2"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg></span>
+        <span class="desktop-only">Profile</span>
+      </button>
+    </div>
+  </div>
+</header>
+@if (view.internal()) {
+  <div class="banner" role="note">
+    <span class="desktop-only">Internal view: curator details are shown. Customers never see this; a server setting turns it off.</span>
+    <span class="phone-only">Internal view: customers never see this.</span>
+    <span class="banner-script" role="group" aria-label="Names in">Names in
+      <button type="button" [attr.aria-pressed]="view.script() === 'en'" (click)="view.setScript('en')">English letters</button>
+      <button type="button" class="deva" [attr.aria-pressed]="view.script() === 'dn'" (click)="view.setScript('dn')">देवनागरी</button>
+      <span class="muted desktop-only">(Devanagari for everyone comes with M2)</span>
+    </span>
+  </div>
+}
+
+<main id="main" class="page">
+  <router-outlet />
+</main>
+
+<div class="dock">
+  <div class="player" role="region" aria-label="Player">
+    @if (now.song(); as s) {
+      <v-art class="player-art" [id]="s.id" />
+      <span class="player-text"><span class="player-title"><v-name [name]="s.title" /></span><span class="player-sub">Playback coming soon</span></span>
+    } @else {
+      <span class="player-text"><span class="player-sub">Playback coming soon</span></span>
+    }
+    <button type="button" class="player-play" disabled aria-label="Play (coming soon)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="#A0A3AB" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>
+    </button>
+  </div>
+  <nav class="tabs phone-only" aria-label="Tabs">
+    <a routerLink="/" [class.current]="onHome()" [attr.aria-current]="onHome() ? 'page' : null"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"></path></svg>Home</a>
+    <a routerLink="/search" [class.current]="onSearch()" [attr.aria-current]="onSearch() ? 'page' : null"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Search</a>
+    <button type="button" aria-disabled="true" title="Coming soon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4v16M10 4v16M15 5l4 15"></path></svg>Library</button>
+    <button type="button" aria-disabled="true" title="Coming soon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>Profile</button>
+  </nav>
+</div>
