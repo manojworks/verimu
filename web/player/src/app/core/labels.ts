@@ -64,11 +64,12 @@ export function why(a: { origin: string; answer: string | null; evidence_kind: s
 
 /** How a published name was linked to the catalog (plan §5.2). */
 export const STEP: Record<string, string> = {
-  decision: 'linked by a curator decision',
+  decision: 'linked by a reviewer (name link)',
   source: 'as credited in the source',
   credited: 'linked to the person already credited',
   by_name: 'matched by name (to be checked)',
   unlinked: 'known only by the name, not linked',
+  unknown: 'a reviewer could not tell who it is; the name as typed',
 };
 
 export const VERDICT: Record<string, string> = {

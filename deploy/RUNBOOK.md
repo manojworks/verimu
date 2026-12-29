@@ -159,6 +159,15 @@ The `published` schema holds the reviewed songs (`intent/music-player/plan.md` ย
 | Rerun | `vc publish` | "Nothing changed" |
 | Nightly timer | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now verimu-publish.timer` | `systemctl list-timers verimu-publish.timer` shows the next run at 02:00 |
 
+**Name links (slice 15, design ยง11.7).** After `vc db upgrade` (migration 0013):
+
+| Step | Command | Check |
+|---|---|---|
+| Queue | `vc names queue` | items created for the names matched by name or not linked; a rerun creates 0 |
+| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs the publish, then the queue |
+| Curator app (sudo) | `sudo systemctl restart verimu-curator` | the home page lists *Name links* with a Start button |
+| Reviewer account | `vc curator add <name>` (asks for a password) | they can log in at http://10.0.0.179:8765 |
+
 Logs: `journalctl -u verimu-publish`. To stop writing the change log (production), set
 `VERIMU_PUBLISH_CHANGE_LOG=false` in `/etc/verimu/verimu.env`.
 

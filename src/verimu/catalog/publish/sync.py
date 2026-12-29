@@ -20,6 +20,7 @@ from verimu.catalog.model.tables import (
     comparison_key,
     decision,
     field_value,
+    name_link,
     popularity,
     recording,
     review_item,
@@ -30,6 +31,7 @@ from verimu.catalog.publish.build import (
     CatalogValue,
     Decided,
     Label,
+    Linked,
     Ref,
     Song,
     SongInput,
@@ -53,6 +55,7 @@ class DbLookup:
         self._names: dict[tuple[str, int], str | None] = {}
         self._keys: dict[tuple[str, str], list[int]] = {}
         self._types: dict[int, str | None] = {}
+        self._links: dict[int, dict[tuple[str, str], Linked]] | None = None
 
     def _name(self, entity_type: str, entity_id: int) -> str | None:
         k = (entity_type, entity_id)
@@ -87,6 +90,20 @@ class DbLookup:
 
     def albums_named(self, key: str) -> list[int]:
         return self._named("album", key)
+
+    def name_link(self, recording_id: int, fld: str, key: str) -> Linked | None:
+        """The reviewer's current link of a typed name (design §11.7): the newest row that
+        no other row supersedes."""
+        if self._links is None:
+            newer = name_link.alias("newer")
+            self._links = {}
+            for r in self.conn.execute(
+                    select(name_link).where(~select(newer.c.id).where(
+                        newer.c.supersedes_id == name_link.c.id).exists())
+                    .order_by(name_link.c.id)):
+                self._links.setdefault(r.recording_id, {})[(r.field, r.name_key)] = Linked(
+                    r.person_id if r.person_id is not None else r.album_id)
+        return self._links.get(recording_id, {}).get((fld, key))
 
     def album_type(self, album_id: int) -> str | None:
         if album_id not in self._types:

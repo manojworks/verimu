@@ -72,6 +72,10 @@ def populate(conn, sql) -> dict[str, int]:
               "views, list_score, lists, popular_by_views, popular_by_lists, segment) "
               "VALUES (:r, :e, :e, true, '1970s', 5, 2, '{list_a,list_b}', false, true, "
               "'popular')", r=ids["run"], e=ids["recording"])
+    sql(conn, "INSERT INTO name_link (review_item_id, recording_id, field, name, name_key, "
+              "outcome, person_id, decision_id) VALUES (:i, :e, 'singers', 'Lata', 'lat', "
+              "'same', :p, :d)", i=ids["item"], e=ids["recording"], p=ids["person"],
+        d=ids["decision"])
     ids["focus"] = one("INSERT INTO focus_set (version, rules, seed, parameter_set_id, reason, "
                        "run_id) VALUES (1, '{}', 7, 2, 'initial', :r) RETURNING id",
                        r=ids["run"])

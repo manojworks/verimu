@@ -1,5 +1,6 @@
 # Nightly publish of the reviewed songs for the music player (intent/music-player/plan.md
-# §5.3). Install to /etc/systemd/system/. Writes only the published schema.
+# §5.3), then the name-link queue (design §11.7). Install to /etc/systemd/system/. The publish
+# writes only the published schema; the queue adds review items.
 [Unit]
 Description=Verimu publish (music player)
 After=postgresql.service
@@ -12,6 +13,8 @@ WorkingDirectory=/opt/verimu
 # Catalog URLs; VERIMU_PUBLISH_CHANGE_LOG (default on). Mode 600, owner verimu.
 EnvironmentFile=/etc/verimu/verimu.env
 ExecStart=/opt/verimu/.venv/bin/verimu catalog publish
+# Then name-link items for typed names the publish could not link (design §11.7).
+ExecStart=/opt/verimu/.venv/bin/verimu catalog names queue
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

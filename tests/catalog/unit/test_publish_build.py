@@ -9,6 +9,7 @@ from verimu.catalog.publish.build import (
     CatalogValue,
     Decided,
     Label,
+    Linked,
     SongInput,
     build,
     sha256,
@@ -22,6 +23,7 @@ class Fake:
     people = {1: "Lata Mangeshkar", 2: "Madan Mohan", 3: "Raja Mehdi Ali Khan", 4: "Sadhana",
               5: "Asha Bhosle", 6: "Shankar", 7: "Shankar"}
     albums = {77: "Woh Kaun Thi", 78: "Mera Saaya"}
+    links: dict = {}
 
     def person_name(self, i):
         return self.people.get(i)
@@ -37,6 +39,9 @@ class Fake:
 
     def album_type(self, i):
         return "film"
+
+    def name_link(self, rid, fld, k):
+        return self.links.get((rid, fld, k))
 
 
 def catalog(**over):
@@ -68,9 +73,11 @@ def confirmed(**over):
     return base
 
 
-def song(labels=None, cat=None):
+def song(labels=None, cat=None, links=None):
+    fake = Fake()
+    fake.links = links or {}
     return build(SongInput(348, T, cat or catalog(), labels if labels is not None
-                           else confirmed()), Fake(), C.load())
+                           else confirmed()), fake, C.load())
 
 
 def test_a_confirmed_song_links_every_credit_to_the_catalog():
@@ -108,6 +115,20 @@ def test_the_three_link_steps_for_typed_names():
                    ("Shankar", None, "unlinked"), ("Sushma Shreshtha", None, "unlinked")]
     assert s.attributes["singers"].matches[1] == {"name": "Asha Bhosle", "catalog_id": 5,
                                                   "step": "by_name"}
+
+
+def test_a_reviewers_name_link_comes_first():
+    """Design §11.7 (slice 15): the person the reviewer chose, even when two share the name;
+    a name they could not tell stays as typed."""
+    labels = confirmed(singers=label({"names": ["Shankar", "Sushma Shreshtha"]}, "enter"),
+                       album=label({"text": "Ek Naya Album"}, "enter"))
+    links = {(348, "singers", key("Shankar")): Linked(7),
+             (348, "singers", key("Sushma Shreshtha")): Linked(None),
+             (348, "album", key("Ek Naya Album")): Linked(78)}
+    s = song(labels, links=links)
+    got = [(r.name, r.catalog_id, r.step) for role, _, r in s.credits if role == "singer"]
+    assert got == [("Shankar", 7, "decision"), ("Sushma Shreshtha", None, "unknown")]
+    assert (s.film.catalog_id, s.film.step, s.film.name) == (78, "decision", "Mera Saaya")
 
 
 def test_films_follow_the_same_steps():

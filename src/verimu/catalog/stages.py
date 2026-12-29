@@ -45,7 +45,7 @@ from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.publish import sync as publish_sync
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
-from verimu.catalog.review import view
+from verimu.catalog.review import namelink, view
 from verimu.catalog.review.view import current_value, names
 from verimu.catalog.seed import seed as seed_module
 from verimu.catalog.seed.mapping import Mapping
@@ -798,5 +798,24 @@ def publish(catalog: Engine, vocabulary: category_list.Vocabulary,
     with pipeline_run(catalog, "publish") as run:
         with catalog.begin() as conn:
             publish_sync.apply(conn, plan, run.id, change_log)
+        run.report.update(report)
+    return run.report
+
+
+def names_queue(catalog: Engine, vocabulary: category_list.Vocabulary) -> dict[str, Any]:
+    """Name-link items for typed names the publish could not link to the credited person or
+    film (design §11.7; slice 15). One per song, field and name; band 5. Records a run only
+    when it creates items (rule 10). Reviewed songs are baseline songs, so all are in the
+    focus set (FR-06)."""
+    with catalog.connect() as conn:
+        found = namelink.pending(publish_sync.desired(conn, vocabulary))
+        new = namelink.new_items(conn, found)
+    report = {"names": len(found), "created": len(new),
+              "by_step": {s: sum(1 for p in new if p.step == s) for s in namelink.STEPS}}
+    if not new:
+        return report
+    with pipeline_run(catalog, "names_queue") as run:
+        with catalog.begin() as conn:
+            report["created"] = namelink.create_items(conn, run.id, new)
         run.report.update(report)
     return run.report

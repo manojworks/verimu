@@ -17,7 +17,8 @@
     }, 60000);
   }
 
-  // Shortcuts: a/e/r/u choose an action, n skips to the next item, / focuses search.
+  // Shortcuts: a/e/r/u choose an action (w a new person on a name link), n skips to the next
+  // item, / focuses search.
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || typing(document.activeElement)) return;
     if (e.key === "/") {
@@ -25,11 +26,12 @@
       if (box) { e.preventDefault(); box.focus(); }
       return;
     }
-    const radio = document.querySelector('input[name=action][data-key="' + e.key + '"]');
+    const radio = document.querySelector('input[name=action][data-key="' + e.key + '"], ' +
+                                         'input[name=choice][data-key="' + e.key + '"]');
     if (radio) {
       radio.checked = true;
       radio.dispatchEvent(new Event("change", { bubbles: true }));
-      if (e.key === "e") {
+      if (e.key === "e" || e.key === "w") {
         const first = document.querySelector("fieldset.value input, fieldset.value textarea");
         if (first) { e.preventDefault(); first.focus(); }
       }
@@ -39,13 +41,13 @@
     if (link) { window.location = link.href; }
   });
 
-  // Show the value fields only for "enter".
+  // Show the value fields only for "enter" (or a new person or album on a name link).
   const form = document.getElementById("decide-form");
   if (form) {
     const valueBox = form.querySelector("fieldset.value");
     const sync = () => {
-      const chosen = form.querySelector("input[name=action]:checked");
-      if (valueBox) valueBox.hidden = !(chosen && chosen.value === "enter");
+      const chosen = form.querySelector("input[name=action]:checked, input[name=choice]:checked");
+      if (valueBox) valueBox.hidden = !(chosen && (chosen.value === "enter" || chosen.value === "new"));
     };
     form.addEventListener("change", sync);
     sync();

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Name link · {{ typed }}{% endblock %}
+{% block body %}
+<section class="item-head">
+  {% if stream_left is defined %}<p class="stream">Working on
+    <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ stream_left }} left ·
+    <a href="/">switch</a></p>{% endif %}
+  <p class="meta">Item {{ item.id }} · band {{ item.band }} · name link</p>
+  <h1><a href="/songs/{{ rid }}">{{ song.title or '(no Roman title)' }}</a>
+      <span class="deva">{{ song.title_devanagari }}</span></h1>
+  <p class="meta">{{ song.album }}{% if song.year %} · {{ song.year }}{% endif %}
+    {% for f, v in others.items() if v %} · {{ v }}{% endfor %}</p>
+  <h2>{{ role }}: who is “{{ typed }}”?</h2>
+  <p class="hint">A curator entered this name for the song.
+    {% if step == 'by_name' %}The catalog has one {{ 'album' if is_album else 'person' }} with
+    this name; it was linked by name only, which may be wrong.
+    {% else %}It was not linked: the catalog has {{ 'no' if not candidates else 'more than one,
+    or only a differently spelt,' }} {{ 'album' if is_album else 'person' }} by this name.{% endif %}</p>
+  <p class="search-top"><a class="button" id="google-search" target="_blank" rel="noopener"
+        href="https://www.google.com/search?q={{ query | replace(' ', '+') | urlencode }}">Google
+     “{{ query }}”</a></p>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/items/{{ item.id }}/decide" id="decide-form" class="name-link">
+<input type="hidden" name="timer_id" value="{{ timer or '' }}" id="timer-id">
+<input type="hidden" name="query" value="{{ query_string }}">
+<div class="cols">
+<section class="evidence-panel">
+  {% if item.state != 'open' %}<p class="hint">This item is {{ item.state }}.</p>{% endif %}
+  <fieldset class="actions"><legend>It is</legend>
+  {% if candidates %}
+  <table class="list candidates">
+    <tr><th></th><th>In the catalog</th><th>Songs</th><th>Years</th><th>For example</th></tr>
+    {% for c in candidates %}
+    <tr><td><input type="radio" name="choice" id="c{{ c.entity_id }}" value="same:{{ c.entity_id }}"
+          {{ 'checked' if form.get('choice') == 'same:' ~ c.entity_id }}></td>
+      <td><label for="c{{ c.entity_id }}"><b>{{ c.name }}</b></label>
+        <a class="meta" href="/{{ 'albums' if is_album else 'people' }}/{{ c.entity_id }}" target="_blank">#{{ c.entity_id }}</a>
+        {% if c.same_key %}<span class="meta">same name</span>{% else %}<span class="meta">similar spelling</span>{% endif %}
+        {% if c.album_type %}<span class="meta">{{ c.album_type }}</span>{% endif %}</td>
+      <td>{{ c.songs }}</td><td>{{ c.years }}</td>
+      <td class="meta">{% for s in c.sample %}{{ s.title }}{% if s.album %} ({{ s.album }}{% if s.year %}, {{ s.year }}{% endif %}){% endif %}{{ '; ' if not loop.last }}{% endfor %}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="hint">No {{ 'album' if is_album else 'person' }} in the catalog has a
+    name like this.</p>{% endif %}
+  <label><input type="radio" name="choice" value="new" data-key="w"
+    {{ 'checked' if form.get('choice') == 'new' }}> A different {{ 'album' if is_album else 'person' }},
+    new to the catalog <kbd>w</kbd></label>
+  <label><input type="radio" name="choice" value="unknown" data-key="u"
+    {{ 'checked' if form.get('choice') == 'unknown' }}> Can't tell <kbd>u</kbd></label>
+  </fieldset>
+  <fieldset class="value" data-for="new"><legend>The new {{ 'album' if is_album else 'person' }}</legend>
+    <label>Name <input name="new_name" value="{{ form.get('new_name', typed) }}"></label>
+    {% if is_album %}
+    <label>Type <select name="album_type">
+      {% for k, label in album_types.items() %}<option value="{{ k }}" {{ 'selected' if form.get('album_type', 'non_film_album') == k }}>{{ label }}</option>{% endfor %}
+    </select></label>
+    {% else %}
+    <label>Kind <select name="person_kind">
+      <option value="individual" {{ 'selected' if form.get('person_kind', 'individual') == 'individual' }}>One person</option>
+      <option value="group" {{ 'selected' if form.get('person_kind') == 'group' }}>A group (a duo, a band)</option>
+    </select></label>
+    {% endif %}
+  </fieldset>
+  <div class="hint">
+    <p><b>What to do.</b> Decide whether the curator's “{{ typed }}” is one of the catalog
+    entries above. Check their songs and years: a name two people share is not enough.
+    If none is right, choose a different {{ 'album' if is_album else 'person' }}.</p>
+    <p>Two catalog entries for the same {{ 'album' if is_album else 'person' }} (a spelling
+    slip) are merged later (M3): choose the better-spelt one.</p>
+  </div>
+</section>
+<section class="decide-panel">
+  <fieldset class="evidence"><legend>Evidence</legend>
+    <label><input type="radio" name="evidence_kind" value="citation"
+      {{ 'checked' if form.get('evidence_kind', 'citation') == 'citation' }}> Citation</label>
+    <label><input type="radio" name="evidence_kind" value="assertion"
+      {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion</label>
+    <label>Source <input name="citation" value="{{ form.get('citation', '') }}"
+      placeholder="e.g. film credits on Wikipedia"></label>
+    <label>Link <span class="meta">(optional)</span>
+      <input name="citation_url" value="{{ form.get('citation_url', '') }}"></label>
+    <label>How do you know? <span class="meta">(for a curator assertion)</span>
+      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <p class="hint">“Can't tell” needs no evidence.</p>
+  </fieldset>
+  {% if item.state == 'open' %}
+  <p><button class="primary">Save</button>
+     <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
+  {% endif %}
+</section>
+</div>
+</form>
+{% endblock %}

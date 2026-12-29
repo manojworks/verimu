@@ -21,6 +21,7 @@ KIND_LABELS = {
     "lyrics_check": "Lyrics checks",
     "curator_raised": "Flagged by curators",
     "view_check": "Upload checks",
+    "name_link": "Name links",
 }
 """How each kind of review item is named to curators."""
 

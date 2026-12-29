@@ -350,6 +350,23 @@ view_check = Table(
     _ts(),
 )
 
+name_link = Table(
+    "name_link", metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("review_item_id", BigInteger, ForeignKey("review_item.id"), nullable=False),
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), nullable=False),
+    Column("field", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("name_key", Text, nullable=False),
+    Column("outcome", Text, nullable=False),
+    Column("person_id", BigInteger, ForeignKey("person.id")),
+    Column("album_id", BigInteger, ForeignKey("album.id")),
+    _decision(),
+    Column("supersedes_id", BigInteger, ForeignKey("name_link.id")),
+    _ts(),
+)
+"""A reviewer's link of a typed name to a catalog person or album (design §11.7)."""
+
 HISTORY_TABLES: tuple[str, ...] = (
     "parameter_set", "source_history", "source_record", "snapshot_freeze",
     "recording", "work", "album", "person",
@@ -357,7 +374,7 @@ HISTORY_TABLES: tuple[str, ...] = (
     "decision", "merge_event", "grade",
     "baseline_sample", "baseline_member", "baseline_label", "popularity_match",
     "entity_origin", "comparison_key", "view_check", "popularity",
-    "focus_set", "focus_member",
+    "focus_set", "focus_member", "name_link",
 )
 """Append-only tables (design §5.2, G-6). source_snapshot is append-only once closed."""
 

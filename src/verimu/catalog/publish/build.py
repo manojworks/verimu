@@ -10,7 +10,9 @@ For each attribute, the first that applies:
 Names in a label are text (labels never create catalog people or films, spec FR-60). Each is
 linked in three steps: the person (or film) already credited, if the comparison keys agree;
 else the one catalog person with that key, reported as *matched by name*; else a published
-person known only by the name, not linked (product owner, 2026-12-26).
+person known only by the name, not linked (product owner, 2026-12-26). A reviewer's name link
+(design §11.7; slice 15) comes before all three: the person or album they chose (step
+`decision`), or the name as typed when they could not tell (step `unknown`).
 """
 
 import hashlib
@@ -67,6 +69,13 @@ class Lookup(Protocol):
     def album_name(self, album_id: int) -> str | None: ...
     def albums_named(self, key: str) -> list[int]: ...
     def album_type(self, album_id: int) -> str | None: ...
+    def name_link(self, recording_id: int, field: str, key: str) -> "Linked | None": ...
+
+
+@dataclass(frozen=True)
+class Linked:
+    """A reviewer's name link: `entity_id` is None when they could not tell."""
+    entity_id: int | None
 
 
 @dataclass(frozen=True)
@@ -76,7 +85,8 @@ class Ref:
     name: str
     key: str
     step: str
-    """decision, source, credited, by_name or unlinked."""
+    """decision, source, credited, by_name, unlinked, or unknown (a reviewer could not
+    tell)."""
     album_type: str | None = None
 
     def as_json(self) -> dict[str, Any]:
@@ -179,8 +189,15 @@ def _person(lookup: Lookup, person_id: int, step: str) -> Ref | None:
     return Ref(person_id, name, make_key(name), step) if name else None
 
 
-def _link_person(lookup: Lookup, name: str, credited: list[int]) -> Ref:
+def _link_person(lookup: Lookup, name: str, credited: list[int], recording_id: int,
+                 label_field: str) -> Ref:
     key = make_key(name)
+    linked = lookup.name_link(recording_id, label_field, key or name.casefold())
+    if linked is not None:
+        if linked.entity_id is None:
+            return Ref(None, name, key or name.casefold(), "unknown")
+        return Ref(linked.entity_id, lookup.person_name(linked.entity_id) or name,
+                   key, "decision")
     for pid in credited:
         known = lookup.person_name(pid)
         if known and key and make_key(known) == key:
@@ -197,8 +214,14 @@ def _film(lookup: Lookup, album_id: int, step: str) -> Ref | None:
             if name else None)
 
 
-def _link_film(lookup: Lookup, name: str, credited: int | None) -> Ref:
+def _link_film(lookup: Lookup, name: str, credited: int | None, recording_id: int) -> Ref:
     key = make_key(name)
+    linked = lookup.name_link(recording_id, "album", key or name.casefold())
+    if linked is not None:
+        if linked.entity_id is None:
+            return Ref(None, name, key or name.casefold(), "unknown")
+        aid = linked.entity_id
+        return Ref(aid, lookup.album_name(aid) or name, key, "decision", lookup.album_type(aid))
     if credited is not None:
         known = lookup.album_name(credited)
         if known and key and make_key(known) == key:
@@ -261,7 +284,8 @@ def _build(song: SongInput, lookup: Lookup, vocabulary: Vocabulary) -> Song:
     if c.origin == "label":
         if not _absent(c.value) and _text((c.value or {}).get("text")):
             credited = _ids((song.catalog.get("album") or CatalogValue(None)).value, "album_id")
-            out.film = _link_film(lookup, _text(c.value["text"]), next(iter(credited), None))
+            out.film = _link_film(lookup, _text(c.value["text"]), next(iter(credited), None),
+                                  song.recording_id)
             matches = [out.film.as_json()]
     else:
         album_ids = _ids(c.value, "album_id")
@@ -285,7 +309,7 @@ def _build(song: SongInput, lookup: Lookup, vocabulary: Vocabulary) -> Song:
             if not _absent(c.value):
                 credited = _ids((song.catalog.get(catalog_field) or CatalogValue(None)).value,
                                 "persons")
-                refs = [_link_person(lookup, n, credited)
+                refs = [_link_person(lookup, n, credited, song.recording_id, label_field)
                         for n in (c.value or {}).get("names", []) if _text(n)]
                 matches = [r.as_json() for r in refs]
         else:

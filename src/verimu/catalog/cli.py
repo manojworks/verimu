@@ -42,6 +42,9 @@ focus_app = typer.Typer(no_args_is_help=True, help="The focus set (design \u00a7
 app.add_typer(focus_app, name="focus")
 baseline_app = typer.Typer(no_args_is_help=True, help="The baseline sample (design \u00a714).")
 app.add_typer(baseline_app, name="baseline")
+names_app = typer.Typer(no_args_is_help=True,
+                        help="Name links: typed names a reviewer links (design \u00a711.7).")
+app.add_typer(names_app, name="names")
 export_app = typer.Typer(no_args_is_help=True, help="Write catalog data to files.")
 app.add_typer(export_app, name="export")
 import_app = typer.Typer(no_args_is_help=True, help="Load catalog data from files.")
@@ -637,6 +640,22 @@ def publish(
         if r[what]:
             typer.secho(f"  {len(r[what])} names {label}: " + "; ".join(r[what]),
                         fg=typer.colors.YELLOW)
+
+
+
+@names_app.command("queue")
+def names_queue(
+    path: Annotated[Path, typer.Option(help="The category list.")] = category_list.DEFAULT_PATH,
+) -> None:
+    """Create name-link items for typed names the publish could not link (design §11.7).
+    Run after each publish; a rerun creates nothing new."""
+    try:
+        vocabulary = category_list.load(path)
+    except (OSError, category_list.VocabularyError) as e:
+        _fail(str(e))
+    r = stages.names_queue(_app_engine(), vocabulary)
+    typer.echo(f"{r['created']} name-link items created ({r['names']} names need a link; "
+               f"the rest already have an item).")
 
 
 def _password() -> str:

@@ -501,7 +501,7 @@ All open items sit in `review_item` with a band (FR-48) assigned when the item i
 | 2 | Person merges, including group member links |
 | 3 | Baseline sample (FR-60) |
 | 4 | Audit samples |
-| 5 | Everything else: upload checks, record merges below P-05, external links, audio links |
+| 5 | Everything else: upload checks, name links (§11.7), record merges below P-05, external links, audio links |
 
 **Next item.** One SQL query picks the next item, ordered by band. Within band 1, songs are ordered by their latest priority score (§13), highest first, with about P-13 of picks taken from long-tail songs: after every four popular picks, the highest-scoring long-tail song comes next. Ties go to the lower recording id. Within other bands: records affected, descending; long-tail before popular; age (product owner, 2026-12-23). **Band 3, the baseline (product owner, 2026-12-26):** popular and long-tail stay balanced. The next record comes from the segment with fewer records done so far (popular on a tie), so an uneven start is caught up; within a segment the order is fixed and random, from the sample's stored seed and the recording id (MD5 of `seed:recording`), so partial results spread over decades and the source's order. Until 2026-12-26 the general rule served all 200 long-tail records first, in recording-id order: the first 29 done were all long-tail. Before 2026-12-23, band 1 held per-field conflicts and was ordered core field first, then records affected. The curator can also filter by field, decade, person, album and item kind.
 
@@ -634,6 +634,16 @@ There is **no direct edit path**. A correction goes through the same actions, ev
 - It is recorded against the value's cohort as a *reported error*.
 - It is not added to the sampled error rate, because errors found by browsing would bias that rate.
 - Each new reported error triggers an extra audit round for that cohort (§12).
+
+### 11.7 Name links (slice 15; product owner, 2026-12-29)
+A baseline label holds names as text (FR-60). The publish links each typed name to the person or film the source credited when the comparison keys agree. Otherwise it links by name when exactly one catalog entry has that key (*matched by name*), or leaves it *not linked* (none, or several). Both need a human: two people can share a name, and the catalog has spelling duplicates (*Sukhwinder Singh* and *Sukhwinder Sing*). On 2026-12-29 the server had 36 such names in 63 published songs: 23 matched by name, 3 shared by two catalog people, 8 new to the catalog, 2 albums.
+
+- **Items.** `verimu catalog names queue` creates one `name_link` item per song, field (singers, music director, lyricist, on screen, film) and typed name that has none yet, in **band 5**, so it never comes before song or baseline work. It runs after each nightly publish; a rerun creates nothing (rule 10). Reviewed songs are baseline songs, so the focus filter holds (FR-06).
+- **Who.** A reviewer the product owner assigns works through them at their own pace, from the home page's *Name links* Start button. Their time is logged on their own account as **extra capacity**, outside the curator's 4 hours a week (product owner, 2026-12-29).
+- **Screen.** The song (title, film, year, credits), the role and the typed name; the catalog candidates: the same comparison key first, then similar spellings (§11.2), each with its number of songs, years and three example songs; a Google search for the name, title and film.
+- **Choices.** *Same as* a candidate (action accept), *a different person or album, new to the catalog* (action enter; created through the entity-creation step, §11.2, with kind or album type, and counted as confirmed), or *can't tell* (action unknown). The first two need evidence; *can't tell* does not.
+- **Outcome.** A `name_link` row (append-only; a change supersedes it) holds the song, field, typed name and its key, the outcome and the person or album, with the decision. The catalog's credit values are not changed. The publish uses the link before any automatic step: the chosen entry (step `decision`), or the name as typed (step `unknown`). A decided name is no longer reported as *matched by name* or *not linked*.
+- **Not here.** Two catalog entries for the same person are a person merge (M3, band 2); the reviewer picks the better-spelt one meanwhile. Applying labels to the catalog (§11.2, label reuse) may use these links later.
 
 ## 12. Audit engine
 Covers FR-44, FR-45 and FR-46.

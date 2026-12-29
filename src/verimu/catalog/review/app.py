@@ -19,7 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from verimu.catalog.model.tables import source_record
 from verimu.catalog.normalize import categories as category_list
-from verimu.catalog.review import auth, baseline, queue, timelog, view, viewcheck
+from verimu.catalog.review import auth, baseline, namelink, queue, timelog, view, viewcheck
 from verimu.catalog.review.decisions import (
     ACTIONS,
     Credits,
@@ -208,6 +208,20 @@ def create_app(engine: Engine, session_secret: str,
                 "singers": view.display(conn, "singers", singers.value) if singers else "",
                 "query": " ".join(x for x in (song.title, song.album) if x)}
 
+    def name_link_context(conn: Connection, item) -> dict[str, Any]:
+        t = item.target
+        rid = int(t["entity_id"])
+        song = song_line(conn, rid)
+        others = {f: view.display(conn, f, v.value) for f in ("singers", "music_director")
+                  if (v := view.current_value(conn, "recording", rid, f)) is not None}
+        return {"item": item, "rid": rid, "song": song, "fld": t["field"],
+                "role": namelink.FIELD_LABELS.get(t["field"], t["field"]),
+                "is_album": t["field"] == "album", "typed": t["name"],
+                "step": t.get("step"), "others": others,
+                "candidates": namelink.candidates(conn, t["field"], t["name"]),
+                "album_types": namelink.ALBUM_TYPE_LABELS,
+                "query": " ".join(x for x in (t["name"], song.title, song.album) if x)}
+
     def baseline_context(conn: Connection, item) -> dict[str, Any]:
         rid = int(item.target["entity_id"])
         done, total = baseline.progress(conn)
@@ -238,6 +252,10 @@ def create_app(engine: Engine, session_secret: str,
                 return page(request, conn, "view_check.html", cur, timer=timer, error=None,
                             form={}, query_string=query, stream_left=left,
                             **view_check_context(conn, item))
+            if item.kind == namelink.KIND:
+                return page(request, conn, "name_link.html", cur, timer=timer, error=None,
+                            form={}, query_string=query, stream_left=left,
+                            **name_link_context(conn, item))
             ctx = item_context(conn, item, cur)
             return page(request, conn, "item.html", cur, timer=timer, error=None, form={},
                         choices={}, query=query, stream_left=left,
@@ -292,6 +310,15 @@ def create_app(engine: Engine, session_secret: str,
                     return page(request, conn, "view_check.html", cur, 422, timer=timer,
                                 error=str(e), form=form, query_string=query,
                                 **view_check_context(conn, item))
+                return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
+            if item.kind == namelink.KIND:
+                try:
+                    with conn.begin():
+                        namelink.decide(conn, item_id, cur.id, form, timer)
+                except DecisionError as e:
+                    return page(request, conn, "name_link.html", cur, 422, timer=timer,
+                                error=str(e), form=form, query_string=query,
+                                **name_link_context(conn, item))
                 return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
             try:
                 with conn.begin():
