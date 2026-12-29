@@ -127,6 +127,16 @@ sudo -n -u verimu bash -c 'mkdir -p -m 750 /var/lib/verimu/lists && setfacl -m u
 | Focus set | `vc focus draw --seed <n> --approval "product owner, <date>"` | members, popular, drawn; stops if popular originals exceed P-11 |
 | Baseline | `vc baseline draw --seed <n>` | 200 popular and 200 long-tail; 400 band-3 items in the queue |
 
+**Upload search** (D-1 §6): 95 songs of the sample a day, within the free YouTube quota
+(product owner, 2026-12-29: daily, by timer). Once the sample is searched it does nothing.
+
+| Step | Command | Check |
+|---|---|---|
+| Daily timer (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-views-search.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now verimu-views-search.timer` | `systemctl list-timers verimu-views-search.timer` shows the next run at 04:00 |
+| By hand | `vc views search --limit 95` | searched, quota units, left in the sample; at most once a day |
+
+Logs: `journalctl -u verimu-views-search` (each run prints the songs left).
+
 Write each seed into the plan's status table. The draws are never repeated; when a list is
 added later: `vc ingest lists`, `vc lists match`, `vc segment`, then
 `vc focus grow --reason "<list> added"`.

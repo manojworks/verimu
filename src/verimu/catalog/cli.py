@@ -309,6 +309,9 @@ def views_search(
                                      youtube_views.api_fetcher(key), limit)
     except (stages.StageError, youtube_views.ViewsError) as e:
         _fail(str(e))
+    if not report["searched"] and not report["remaining"]:
+        typer.echo("The whole sample is searched; nothing to do.")
+        return
     typer.echo(f"Searched {report['searched']} songs (about {report['quota_units']} quota "
                f"units); {report['remaining']} left in the sample.")
     if report["stopped_by_quota"]:

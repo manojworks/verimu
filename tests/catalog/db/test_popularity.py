@@ -3,12 +3,12 @@
 import csv
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from verimu.catalog import stages
 from verimu.catalog.adapters import pg_source, youtube_views
 from verimu.catalog.history.snapshots import latest_closed
-from verimu.catalog.model.tables import popularity, review_item, source
+from verimu.catalog.model.tables import pipeline_run, popularity, review_item, source
 from verimu.catalog.seed.mapping import load_mapping
 
 from .conftest import create_source_db
@@ -149,6 +149,17 @@ def test_sample_search_and_checks(seeded, tmp_path):
     assert second["searched"] == 1 and second["stopped_by_quota"]
     rest = stages.views_search(seeded, fake_search, fake_fetch_all, limit=100)
     assert rest["remaining"] == 0
+
+    # The daily timer keeps running once the sample is done: it records nothing (rule 10).
+    def no_search(query):
+        raise AssertionError("searched again")
+
+    with seeded.connect() as conn:
+        runs = conn.execute(select(func.count()).select_from(pipeline_run)).scalar_one()
+    again = stages.views_search(seeded, no_search, fake_fetch_all, limit=100)
+    assert (again["searched"], again["remaining"]) == (0, 0)
+    with seeded.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(pipeline_run)).scalar_one() == runs
     assert first["searched"] + second["searched"] + rest["searched"] == len(sample)
 
     r = stages.segment_trial(seeded, tmp_path / "t")

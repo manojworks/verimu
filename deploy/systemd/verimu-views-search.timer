@@ -1,0 +1,12 @@
+# Runs verimu-views-search.service every day at 04:00 server time: after the YouTube quota
+# resets (midnight Pacific, 03:00 here) and after the 02:00 publish and 02:30 backup. A run
+# missed while the server was off runs at boot.
+[Unit]
+Description=Daily Verimu upload search
+
+[Timer]
+OnCalendar=*-*-* 04:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

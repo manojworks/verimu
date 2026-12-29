@@ -283,7 +283,8 @@ def search_query(conn, recording_id: int) -> str:
 def views_search(catalog: Engine, search: youtube_views.Search, fetch: youtube_views.Fetch,
                  limit: int) -> dict[str, Any]:
     """Search other uploads for up to `limit` sampled songs not yet searched, and snapshot
-    them with their view counts. Stops cleanly when the day's quota runs out."""
+    them with their view counts. Stops cleanly when the day's quota runs out. Once the whole
+    sample is searched it records nothing (rule 10), so the daily timer can keep running."""
     with catalog.connect() as conn:
         sample = latest_sample(conn)
         if sample is None:
@@ -291,6 +292,9 @@ def views_search(catalog: Engine, search: youtube_views.Search, fetch: youtube_v
         done = set(trial.searches(conn))
         todo = _round_robin([e for e in sample if e["recording"] not in done])[:limit]
         queries = {e["recording"]: search_query(conn, e["recording"]) for e in todo}
+    if not todo:
+        return {"searched": 0, "stopped_by_quota": False,
+                "remaining": len(sample) - len(done), "quota_units": 0}
     with pipeline_run(catalog, "view_search") as run:
         records, stopped = [], False
         for e in todo:
