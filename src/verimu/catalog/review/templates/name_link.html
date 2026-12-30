@@ -10,8 +10,15 @@
       <span class="deva">{{ song.title_devanagari }}</span></h1>
   <p class="meta">{{ song.album }}{% if song.year %} · {{ song.year }}{% endif %}
     {% for f, v in others.items() if v %} · {{ v }}{% endfor %}</p>
-  <h2>{{ role }}: who is “{{ typed }}”?</h2>
-  <p class="hint">A curator entered this name for the song.
+  <p class="attribute" id="attribute">Song attribute: <b>{{ role }}</b>
+    <span class="meta">· entered for this song:
+    {% for n in entered %}{% if make_key(n) == typed_key %}<mark>{{ n }}</mark>{% else %}{{ n }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</span></p>
+  <h2>The curator entered “{{ typed }}” as {{ role_phrase }} of this song. Which catalog
+    {{ 'film or album' if is_album else 'person' }} is this {{ role_word }}?</h2>
+  {% if also_in %}<p class="notice" id="also-in">
+    “{{ typed }}” is also entered as {{ also_in | join(' and ') }} of this song. That is a separate item: here, decide only
+    who the {{ role_word }} is.</p>{% endif %}
+  <p class="hint">
     {% if step == 'by_name' %}The catalog has one {{ 'album' if is_album else 'person' }} with
     this name; it was linked by name only, which may be wrong.
     {% else %}It was not linked: the catalog has {{ 'no' if not candidates else 'more than one,
@@ -30,7 +37,7 @@
   <fieldset class="actions"><legend>It is</legend>
   {% if candidates %}
   <table class="list candidates">
-    <tr><th></th><th>In the catalog</th><th>Songs</th><th>Years</th><th>For example</th></tr>
+    <tr><th></th><th>In the catalog</th>{% if not is_album %}<th>Credited as</th>{% endif %}<th>All songs</th><th>Years</th><th>For example</th></tr>
     {% for c in candidates %}
     <tr><td><input type="radio" name="choice" id="c{{ c.entity_id }}" value="same:{{ c.entity_id }}"
           {{ 'checked' if form.get('choice') == 'same:' ~ c.entity_id }}></td>
@@ -38,7 +45,7 @@
         <a class="meta" href="/{{ 'albums' if is_album else 'people' }}/{{ c.entity_id }}" target="_blank">#{{ c.entity_id }}</a>
         {% if c.same_key %}<span class="meta">same name</span>{% else %}<span class="meta">similar spelling</span>{% endif %}
         {% if c.album_type %}<span class="meta">{{ c.album_type }}</span>{% endif %}</td>
-      <td>{{ c.songs }}</td><td>{{ c.years }}</td>
+      {% if not is_album %}<td class="roles">{% for f, label, n in c.roles %}{% if f == fld %}<b>{{ label }} {{ n }}</b>{% else %}{{ label }} {{ n }}{% endif %}{{ ' · ' if not loop.last }}{% else %}<span class="meta">no credits</span>{% endfor %}</td>{% endif %}<td>{{ c.songs }}</td><td>{{ c.years }}</td>
       <td class="meta">{% for s in c.sample %}{{ s.title }}{% if s.album %} ({{ s.album }}{% if s.year %}, {{ s.year }}{% endif %}){% endif %}{{ '; ' if not loop.last }}{% endfor %}</td></tr>
     {% endfor %}
   </table>

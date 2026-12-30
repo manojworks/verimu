@@ -101,10 +101,29 @@ def test_the_screen_shows_the_typed_name_and_the_candidates(client, drawn):  # n
     stages.names_queue(drawn, VOCAB)
     it = item_for(drawn, pname)
     page = client.get(f"/items/{it.id}").text
-    assert f"who is “{pname}”?" in page
+    assert "Song attribute: <b>Singer</b>" in page  # product owner, 2026-12-30
+    assert f"The curator entered “{pname}” as a singer of this song." in page
+    assert f"<mark>{pname}</mark>" in page and "Credited as" in page
     assert f'value="same:{pid}"' in page and "same name" in page
     assert "new to the catalog" in page and "Can't tell" in page
     assert "google.com/search" in page
+
+
+def test_a_name_in_two_attributes_says_each_is_a_separate_item(client, drawn):  # noqa: F811
+    """Product owner, 2026-12-30: one person can be singer and lyricist of a song; each
+    attribute is its own item, and the screen says so."""
+    item = first_item(drawn)
+    r = client.post(f"/items/{item}/decide", follow_redirects=False, data=all_fields(
+        "confirm", **(FORM | {"value_singers": "Nobody New", "action_lyricist": "correct",
+                              "value_lyricist": "Nobody New", "citation_lyricist": "LP"})))
+    assert r.status_code == 303, r.text
+    stages.publish(drawn, VOCAB)
+    stages.names_queue(drawn, VOCAB)
+    singer = next(i for i in items(drawn) if i.target["name"] == "Nobody New"
+                  and i.target["field"] == "singers")
+    page = client.get(f"/items/{singer.id}").text
+    assert "“Nobody New” is also entered as Lyricist of this song" in page
+    assert any(i.target["field"] == "lyricist" for i in items(drawn))
 
 
 def test_same_as_a_catalog_person_links_for_good(client, drawn):  # noqa: F811

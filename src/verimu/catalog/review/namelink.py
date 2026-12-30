@@ -12,13 +12,14 @@ reviewer decides: the same as a catalog person or album, a new one, or that they
   same decision, and counts as confirmed.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Connection, func, insert, select, update
 
 from verimu.catalog.model.tables import (
     album,
+    baseline_label,
     baseline_member,
     decision,
     name_link,
@@ -40,7 +41,15 @@ none or several do."""
 ROLE_FIELD = {role: label_field for _, label_field, role in ROLES}
 """Published role -> the label field it comes from."""
 FIELD_LABELS = {"singers": "Singer", "music_director": "Music director",
-                "lyricist": "Lyricist", "actors": "On screen", "album": "Film or album"}
+                "lyricist": "Lyricist", "actors": "Actor (on screen)", "album": "Film or album"}
+ROLE_WORDS = {"singers": "singer", "music_director": "music director", "lyricist": "lyricist",
+              "actors": "actor", "album": "film or album"}
+"""The attribute in a sentence: "entered as the actor of this song" (product owner,
+2026-12-30: the screen names the song attribute whose value is being linked)."""
+ROLE_PHRASES = {"singers": "a singer", "music_director": "a music director",
+                "lyricist": "a lyricist", "actors": "an actor", "album": "the film or album"}
+CATALOG_FIELD = {"singers": "singers", "music_director": "music_director",
+                 "lyricist": "lyricist", "actors": "on_screen_performers"}
 ALBUM_TYPE_LABELS = {"film_soundtrack": "Film soundtrack", "non_film_album": "Non-film album",
                      "single": "Single"}
 SAMPLE_SONGS = 3
@@ -109,6 +118,11 @@ class Candidate:
     sample: list[view.SongLine]
     years: str
     album_type: str = ""
+    in_role: int | None = None
+    """Songs that credit this person in the attribute being linked (None for an album)."""
+    roles: list[tuple[str, str, int]] = field(default_factory=list)
+    """Every attribute that credits this person: (label field, label, songs), most songs
+    first (product owner, 2026-12-30: two people with one name may have different roles)."""
 
 
 def _entity(fld: str) -> tuple[str, Any]:
@@ -134,12 +148,39 @@ def candidates(conn: Connection, fld: str, name: str, limit: int = 8) -> list[Ca
         if entity_type == "album":
             t = view.current_value(conn, "album", i, "album_type")
             kind = ALBUM_TYPE_LABELS.get(t.value, "") if t is not None else ""
+        in_role = None
+        roles: list[tuple[str, str, int]] = []
+        if entity_type == "person":
+            for label_field, catalog_field in CATALOG_FIELD.items():
+                n = len(view.recordings_with(
+                    conn, "field = :f AND value @> jsonb_build_object('persons', "
+                    "jsonb_build_array(:p))", {"f": catalog_field, "p": i}, 1000))
+                if n:
+                    roles.append((label_field, FIELD_LABELS[label_field], n))
+                if label_field == fld:
+                    in_role = n
+            roles.sort(key=lambda r: (r[0] != fld, -r[2]))
         shown = str(names.get(i, ""))
         out.append(Candidate(i, shown, make_key(shown) == key, len(recs), lines,
                              (f"{years[0]}" if years[0] == years[-1]
                               else f"{years[0]} to {years[-1]}") if years else "",
-                             kind))
-    out.sort(key=lambda c: (not c.same_key, -c.songs, c.name))
+                             kind, in_role, roles))
+    out.sort(key=lambda c: (not c.same_key, -(c.in_role or 0), -c.songs, c.name))
+    return out
+
+
+def entered(conn: Connection, rid: int) -> dict[str, list[str]]:
+    """The names a curator entered for each linkable attribute of the song (its baseline
+    labels): field -> names in order."""
+    out: dict[str, list[str]] = {}
+    for fld, value in conn.execute(
+            select(baseline_label.c.field, baseline_label.c.value)
+            .where(baseline_label.c.recording_id == rid,
+                   baseline_label.c.field.in_(list(FIELD_LABELS)))
+            .order_by(baseline_label.c.id)):
+        if isinstance(value, dict):
+            names = value.get("names") or ([value["text"]] if value.get("text") else [])
+            out[fld] = [str(n) for n in names if str(n).strip()]
     return out
 
 

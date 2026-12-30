@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.model.tables import source_record
 from verimu.catalog.normalize import categories as category_list
+from verimu.catalog.normalize import comparison_key as make_key
 from verimu.catalog.review import auth, baseline, namelink, queue, timelog, view, viewcheck
 from verimu.catalog.review.decisions import (
     ABSENT_FIELDS,
@@ -230,8 +231,16 @@ def create_app(engine: Engine, session_secret: str,
         song = song_line(conn, rid)
         others = {f: view.display(conn, f, v.value) for f in ("singers", "music_director")
                   if (v := view.current_value(conn, "recording", rid, f)) is not None}
+        typed_key = t["key"]
+        names = namelink.entered(conn, rid)
+        also = [namelink.FIELD_LABELS[f] for f, ns in names.items()
+                if f != t["field"] and any(make_key(n) == typed_key for n in ns)]
         return {"item": item, "rid": rid, "song": song, "fld": t["field"],
                 "role": namelink.FIELD_LABELS.get(t["field"], t["field"]),
+                "role_word": namelink.ROLE_WORDS.get(t["field"], t["field"]),
+                "role_phrase": namelink.ROLE_PHRASES.get(t["field"], t["field"]),
+                "entered": names.get(t["field"], [t["name"]]), "typed_key": typed_key,
+                "also_in": also, "make_key": make_key,
                 "is_album": t["field"] == "album", "typed": t["name"],
                 "step": t.get("step"), "others": others,
                 "candidates": namelink.candidates(conn, t["field"], t["name"]),
