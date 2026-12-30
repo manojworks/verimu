@@ -36,6 +36,12 @@ Updated when a slice finishes, in that slice's commit. Last update: 2026-12-24.
 | WP9 Name links (15) | 15 | done | | Product owner, 2026-12-29 (design §11.7). Migration 0013: review kind `name_link`; append-only `name_link` (song, field, typed name and key, outcome same / new / unknown, person or album, decision). `verimu catalog names queue` makes one band-5 item per typed name the publish could not link (matched by name, or not linked), after each publish (`verimu-publish.service`). Item screen: candidates by key and similar spelling with songs, years and examples; same as, new to the catalog (created with the decision), or can't tell. The publish uses the link first (step `decision`, or `unknown`). Server: pull, `vc db upgrade`, reinstall the publish unit, restart the curator app, add the reviewer's account (product owner, sudo). |
 | WP11 Audio benchmark | | not started | | Optional; independent of the rest. |
 
+**Decisions of 2026-12-30 (product owner):** the slice 9 plan (`slice-9-plan.md`) is agreed.
+- A person is confirmed once, by a decision about the person (design §13), not again for each song. Baseline songs are not reviewed again. The person check is a list ordered by how many focus songs credit each person, showing the curator's baseline citation as a starting point; built with slice 10.
+- The baseline labels are applied to the catalog (spec FR-60) as verified values with the curator's own decisions, in a slice of their own right after slice 9. No curator time. After-cleanup error rates come from a fresh sample.
+- A text-golden song is published as `text_golden` and shown as *Verified*.
+- The grader runs nightly before the publish, and by hand after value-changing stages, rather than at the end of every pipeline run.
+
 **Decisions of 2026-12-29 (product owner):**
 - Name links (slice 15, design §11.7): a human checks every typed name the publish could not link to the credited person or film. A new kind of item in band 5; a reviewer the product owner assigns works at their own pace, as extra capacity outside the curator's 4 hours. Built before slice 9.
 - The upload search runs daily by timer (WP8).
