@@ -46,6 +46,19 @@ record is not a song (a list page, an empty record, a stub). No value means a so
 that is not a song is left out of focus-set versions, grading and the export; nothing is
 deleted, and a later decision can restore it."""
 
+ABSENT_NAMES = {"album": "film or album", "release_year": "release year", "singers": "singers",
+                "music_director": "music director", "lyricist": "lyricist",
+                "on_screen_performers": "on-screen performers", "categories": "categories",
+                "lyrics_roman": "Roman lyrics", "lyrics_devanagari": "Devanagari lyrics"}
+"""What *mark absent* says a song has none of (spec FR-15): every text attribute but the
+title (product owner, 2026-12-30: name the attribute, so it never reads as dropping the
+song)."""
+
+
+def absent_text(fld: str) -> str:
+    return f"this song has no {ABSENT_NAMES.get(fld, fld.replace('_', ' '))}"
+
+
 ALBUM_TYPES = ("film_soundtrack", "non_film_album", "single")
 PERSON_KINDS = ("individual", "group")
 ORDER_STATUSES = ("credited", "unspecified")

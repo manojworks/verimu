@@ -159,6 +159,16 @@ The `published` schema holds the reviewed songs (`intent/music-player/plan.md` �
 | Rerun | `vc publish` | "Nothing changed" |
 | Nightly timer | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now verimu-publish.timer` | `systemctl list-timers verimu-publish.timer` shows the next run at 02:00 |
 
+**Song grader (slice 9, design §13).** After `vc db upgrade` (migration 0014):
+
+| Step | Command | Check |
+|---|---|---|
+| First grading | `vc grade` | every record graded (about 70,000 grade rows the first time); a rerun adds 0 rows |
+| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs grade, publish, names queue |
+| Curator app (sudo) | `sudo systemctl restart verimu-curator` | the home page shows *Grades*; a song page shows its grade |
+
+Run `vc grade` by hand after a stage that changes values (seed, categories, focus grow).
+
 **Name links (slice 15, design §11.7).** After `vc db upgrade` (migration 0013):
 
 | Step | Command | Check |

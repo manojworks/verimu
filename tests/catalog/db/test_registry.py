@@ -58,13 +58,20 @@ def test_duplicate_and_unknown_sources_refused(app_conn):
 
 def test_current_parameter_set_matches_spec(app_conn):
     """Spec §10; set 2 (migration 0008) adds the signed-off P-08 and P-11 to set 1; set 3
-    (migration 0010) adds the list-match threshold P-15 (product owner, 2026-12-24)."""
+    (migration 0010) adds the list-match threshold P-15 (product owner, 2026-12-24); set 4
+    (migration 0014) lists all nine text attributes and adds P-12, P-13 and the readiness
+    weights (design §13; slice 9)."""
     set_id, values = parameters.current_parameter_set(app_conn)
-    assert set_id == 3 and values["P-15"] == 0.90
+    assert set_id == 4 and values["P-15"] == 0.90
     assert values["P-08"]["views"] == 1_000_000 and values["P-08"]["lists"] == 2
     assert values["P-11"] == 10_000
-    assert values["P-01"] == ["title", "album", "release_year", "singers", "music_director",
-                              "lyricist"]
+    assert values["P-01"] == ["title", "release_year", "album", "singers", "music_director",
+                              "lyricist", "actors", "categories", "lyrics"]
+    assert values["P-12"] == {"readiness": 0.5, "popularity": 0.3, "audio": 0.2}
+    assert values["P-13"] == 0.2
+    assert values["readiness_weights"] == {"settled": 1.0, "confirmed_people": 0.75,
+                                           "proposed_people": 0.5, "unchecked": 0.25,
+                                           "open": 0}
     assert (values["P-02"], values["P-04"], values["P-05"], values["P-07"]) == (2, 0.9, 0.97, 30)
     assert values["P-10"] == {"total": 400, "popular": 200, "long_tail": 200}
     assert values["curator_budget_hours_per_week"] == 4

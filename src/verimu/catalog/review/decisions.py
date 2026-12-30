@@ -3,9 +3,14 @@
 A decision is the only way a curator changes the catalog. It writes, in one transaction:
 1. a `decision` row with the action, the evidence, the curator and the time spent;
 2. any person or album the curator created, with the same decision;
-3. a new version of the field: *verified* for accept and enter, *unknown* for reject and
-   mark unknown. It supersedes the previous version, which stays in the history;
-4. the review item, closed.
+3. a new version of the field: *verified* for accept, enter and mark absent, *unknown* for
+   reject and mark unknown. It supersedes the previous version, which stays in the history;
+4. the review item, closed;
+5. the song regraded (design §13).
+
+*Mark absent* (spec FR-15, FR-43; slice 9) stores `{"absent": true}` as verified, with action
+`enter`, like the baseline. Every attribute but the title may be absent; it needs evidence,
+and a written justification is enough.
 """
 
 from dataclasses import dataclass, field
@@ -13,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import Connection, func, insert, select, update
 
+from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.model.tables import (
     album,
     comparison_key,
@@ -27,6 +33,7 @@ from verimu.catalog.normalize import comparison_key as make_key
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.review import timelog
 from verimu.catalog.review.fields import (
+    ABSENT_NAMES,
     ALBUM_TYPES,
     ORDER_STATUSES,
     PERSON_KINDS,
@@ -38,7 +45,9 @@ from verimu.catalog.review.view import current_value
 
 METHOD = "curator_decision"
 METHOD_VERSION = "app-1"
-ACTIONS = ("accept", "enter", "reject", "unknown")
+ACTIONS = ("accept", "enter", "absent", "reject", "unknown")
+ABSENT_FIELDS = tuple(ABSENT_NAMES)
+"""The fields a song may lack (FR-15): all text attributes but the title."""
 KEYED_KINDS = (Kind.TEXT,)
 
 
@@ -181,6 +190,9 @@ def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidenc
     evidence.check(action)
     recording_id = int(target["entity_id"])
     current = current_value(conn, "recording", recording_id, fld)
+    if action == "absent" and fld not in ABSENT_FIELDS:
+        raise DecisionError("Every song has a title; it cannot be absent."
+                            if fld.startswith("title") else "This field cannot be absent.")
     if action == "accept" and (current is None or current.value is None):
         raise DecisionError("There is no value to accept: enter one or mark unknown.")
     if action == "enter":
@@ -200,7 +212,8 @@ def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidenc
             seconds, capped = timed
     _, params = current_parameter_set(conn)
     decision_id = conn.execute(insert(decision).values(
-        review_item_id=item_id, curator_id=curator_id, action=action,
+        review_item_id=item_id, curator_id=curator_id,
+        action="enter" if action == "absent" else action,
         evidence_kind=evidence.kind, citation=evidence.citation.strip() or None,
         citation_url=evidence.citation_url.strip() or None,
         justification=evidence.justification.strip() or None, seconds_spent=seconds,
@@ -215,6 +228,8 @@ def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidenc
     status = "verified"
     if action == "accept":
         stored = current.value
+    elif action == "absent":
+        stored = {"absent": True}
     elif action == "enter":
         if kind is Kind.ALBUM:
             album_id = value
@@ -256,4 +271,5 @@ def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidenc
                  "role": r.role} for r in links])
     conn.execute(update(review_item).where(review_item.c.id == item_id)
                  .values(state="done", closed_at=func.now()))
+    grade_stage.regrade(conn, [recording_id], decision_id)
     return outcome

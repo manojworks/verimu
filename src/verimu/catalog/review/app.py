@@ -17,10 +17,12 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Connection, Engine, select
 from starlette.middleware.sessions import SessionMiddleware
 
+from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.model.tables import source_record
 from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.review import auth, baseline, namelink, queue, timelog, view, viewcheck
 from verimu.catalog.review.decisions import (
+    ABSENT_FIELDS,
     ACTIONS,
     Credits,
     DecisionError,
@@ -35,9 +37,19 @@ from verimu.catalog.review.fields import (
     RECORD_KINDS,
     RECORDING_FIELDS,
     Kind,
+    absent_text,
 )
 
 HERE = Path(__file__).parent
+ATTRIBUTE_LABELS = {"title": "Title", "release_year": "Release year", "album": "Film / album",
+                    "singers": "Singers", "music_director": "Music director",
+                    "lyricist": "Lyricist", "actors": "On-screen performers",
+                    "categories": "Categories", "lyrics": "Lyrics"}
+CAUSE_LABELS = {"unchecked": "not checked yet", "missing": "missing", "unknown": "unknown",
+                "disputed": "disputed", "not_audited": "not audited yet",
+                "failed_check": "failed a check"}
+ROLE_LABELS = {"singer": "singer", "music_director": "music director", "lyricist": "lyricist",
+               "actor": "on screen"}
 SESSION_HOURS = 12
 BLIND_KINDS = ("audit",)
 """Kinds that hide the pipeline's value (FR-44). Baseline items show the source values
@@ -60,6 +72,7 @@ def create_app(engine: Engine, session_secret: str,
     app = FastAPI(title="Verimu curator", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(fields=RECORDING_FIELDS, Kind=Kind, actions=ACTIONS,
+                                 absent_text=absent_text,
                                  album_types=ALBUM_TYPES, person_kinds=PERSON_KINDS,
                                  kind_labels=queue.KIND_LABELS, record_kinds=RECORD_KINDS,
                                  category_list=category_list.load())
@@ -152,6 +165,7 @@ def create_app(engine: Engine, session_secret: str,
                         kinds=queue.open_kind_counts(conn),
                         view_checks=checks if checks.checked or checks.open else None,
                         rows=rows, filters=f, query=urlencode(f.as_query()),
+                        grades=grade_stage.summary(conn),
                         frozen=view.frozen_exists(conn),
                         recordings=view.count_recordings(conn))
 
@@ -184,9 +198,10 @@ def create_app(engine: Engine, session_secret: str,
         current = view.current_value(conn, "recording", rid, fld)
         album_value = view.current_value(conn, "recording", rid, "album")
         related = []
-        if album_value is not None and album_value.value:
+        aid = view.album_id(album_value.value) if album_value is not None else None
+        if aid is not None:
             related = [s for s in view.song_lines(conn, view.recordings_of_album(
-                conn, album_value.value["album_id"], 12)) if s.id != rid][:10]
+                conn, aid, 12)) if s.id != rid][:10]
         return {
             "item": item, "fld": fld, "spec": RECORDING_FIELDS.get(fld), "rid": rid,
             "song": song_line(conn, rid), "current": current,
@@ -197,6 +212,7 @@ def create_app(engine: Engine, session_secret: str,
             "versions": len(view.history(conn, "recording", rid, fld)) if current else 0,
             "related": related, "blind": item.kind in BLIND_KINDS,
             "decidable": target.get("entity_type") == "recording" and fld in RECORDING_FIELDS,
+            "absent_ok": fld in ABSENT_FIELDS,
         }
 
     def view_check_context(conn: Connection, item) -> dict[str, Any]:
@@ -385,8 +401,10 @@ def create_app(engine: Engine, session_secret: str,
             return page(request, conn, "song.html", cur, rid=rid, song=song_line(conn, rid),
                         rows=rows, open_items=open_items, people=people,
                         person_names=person_names, not_a_song=rid in view.not_songs(conn, [rid]),
-                        album_id=album_value.value["album_id"] if album_value
-                        and album_value.value else None,
+                        grade=grade_stage.song_grade(conn, rid),
+                        attribute_labels=ATTRIBUTE_LABELS, cause_labels=CAUSE_LABELS,
+                        role_labels=ROLE_LABELS,
+                        album_id=view.album_id(album_value.value) if album_value else None,
                         source_key=view.source_key_of(conn, rid))
 
     @app.post("/songs/{rid}/flag")
@@ -468,7 +486,7 @@ def create_app(engine: Engine, session_secret: str,
 def prefill(conn: Connection, fld: str | None, value: Any) -> dict[str, str]:
     """Form fields filled from the current value, so "enter" starts from it."""
     spec = RECORDING_FIELDS.get(fld or "")
-    if spec is None or value is None:
+    if spec is None or value is None or view.is_absent(value):
         return {}
     if spec.kind is Kind.ALBUM:
         return {"album_name": view.display(conn, fld, value)}

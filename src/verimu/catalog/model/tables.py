@@ -220,12 +220,29 @@ grade = Table(
     "grade", metadata,
     Column("id", BigInteger, primary_key=True),
     Column("recording_id", BigInteger, ForeignKey("recording.id"), nullable=False),
-    Column("grade", Text),
+    Column("grade", Text),  # text_golden, golden, not_golden; None: left out (not a song)
     Column("reasons", JSONB, nullable=False),
+    Column("score", Numeric(5, 4)),
+    Column("parameter_set_id", Integer, ForeignKey("parameter_set.id")),
     _run(),
     _decision(),
     _ts(),
 )
+
+song_priority = Table(
+    "song_priority", metadata,
+    Column("recording_id", BigInteger, ForeignKey("recording.id"), primary_key=True),
+    Column("readiness", Numeric(5, 4), nullable=False),
+    Column("popularity", Numeric(5, 4), nullable=False),
+    Column("audio", Numeric(5, 4), nullable=False),
+    Column("score", Numeric(5, 4), nullable=False),
+    Column("parameter_set_id", Integer, ForeignKey("parameter_set.id"), nullable=False),
+    _run(),
+    _decision(),
+    _ts("updated_at"),
+)
+"""The current priority score of each focus song that is not golden (design §13, migration
+0014). A working table, rebuilt by the grader; not history."""
 
 baseline_sample = Table(
     "baseline_sample", metadata,
@@ -382,3 +399,7 @@ WORKING_TABLES: tuple[str, ...] = (
     "source", "source_snapshot", "pipeline_run", "review_item", "curator", "review_timer",
 )
 """Tables the application role may update (G-6)."""
+
+DERIVED_TABLES: tuple[str, ...] = ("song_priority",)
+"""Tables a stage rebuilds from history: the application role may also delete rows. Nothing
+in them is the only record of anything (design §13: the score can be recomputed)."""

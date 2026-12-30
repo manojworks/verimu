@@ -42,6 +42,7 @@ from typing import Any
 
 from sqlalchemy import Connection, func, insert, select, update
 
+from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.model.tables import baseline_label, baseline_member, decision, review_item
 from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.registry.parameters import current_parameter_set
@@ -310,6 +311,7 @@ def _not_a_song(conn: Connection, item_id: int, member, curator_id: int,
     _insert_value(conn, entity_type="recording", entity_id=member.recording_id,
                   fld="record_kind", value="not_a_song", status="verified",
                   decision_id=decision_id, supersedes=current.id if current else None)
+    grade_stage.regrade(conn, [member.recording_id], decision_id)  # left out (design §13)
     return decision_id
 
 

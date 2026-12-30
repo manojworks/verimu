@@ -620,6 +620,17 @@ def categories(
                 f"{t} ({n})" for t, n in tags.items()), fg=typer.colors.YELLOW)
 
 
+@app.command("grade")
+def grade() -> None:
+    """Grade every song: text golden or not golden, with reasons and the priority score
+    (design §13). Run before the publish; a rerun writes nothing new."""
+    r = stages.grade(_app_engine())
+    typer.echo(f"{r['graded']} songs graded: {r['grade_rows']} grade rows added, "
+               f"{r['scores_written']} scores written, {r['scores_removed']} removed.")
+    for scope, row in r["buckets"].items():
+        typer.echo(f"  {scope}: " + ", ".join(f"{k} {v}" for k, v in row.items()))
+
+
 @app.command("publish")
 def publish(
     path: Annotated[Path, typer.Option(help="The category list.")] = category_list.DEFAULT_PATH,

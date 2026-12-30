@@ -22,7 +22,7 @@ from verimu.catalog.model.tables import (
 )
 from verimu.catalog.normalize import KEY_VERSION
 from verimu.catalog.normalize import comparison_key as make_key
-from verimu.catalog.review.fields import RECORD_KINDS, RECORDING_FIELDS, Kind
+from verimu.catalog.review.fields import RECORD_KINDS, RECORDING_FIELDS, Kind, absent_text
 
 CANDIDATE_SCORE = 0.8
 """How close a name must be to be offered as the same person or album (token-sort ratio)."""
@@ -67,6 +67,8 @@ def display(conn: Connection, fld: str, value: Any) -> str:
     """A value as a curator reads it: names instead of IDs."""
     if value is None:
         return ""
+    if is_absent(value):
+        return f"Absent: {absent_text(fld)}"
     spec = RECORDING_FIELDS.get(fld)
     kind = spec.kind if spec else Kind.TEXT
     if kind is Kind.ALBUM:
@@ -94,6 +96,17 @@ def not_songs(conn: Connection, ids: list[int] | None = None) -> set[int]:
     if ids is not None:
         q = q.where(field_value.c.entity_id.in_(ids))
     return set(conn.execute(q).scalars())
+
+
+
+
+def is_absent(value: Any) -> bool:
+    """A curator decided the song does not have this attribute (spec FR-15, FR-43)."""
+    return isinstance(value, dict) and value.get("absent") is True
+
+
+def album_id(value: Any) -> int | None:
+    return value.get("album_id") if isinstance(value, dict) else None
 
 
 def person_ids(value: Any) -> list[int]:
@@ -208,11 +221,11 @@ def song_lines(conn: Connection, ids: list[int]) -> list[SongLine]:
     vals: dict[int, dict[str, Any]] = {i: {} for i in ids}
     for r in rows:
         vals[r.entity_id][r.field] = r.value
-    album_ids = [v["album"]["album_id"] for v in vals.values() if v.get("album")]
+    album_ids = [a for v in vals.values() if (a := album_id(v.get("album"))) is not None]
     album_names = names(conn, "album", album_ids)
     return [SongLine(i, v.get("title_roman") or "", v.get("title_devanagari") or "",
                      v.get("release_year") or "",
-                     album_names.get(v["album"]["album_id"], "") if v.get("album") else "")
+                     album_names.get(album_id(v.get("album")), ""))
             for i, v in ((i, vals[i]) for i in ids)]
 
 

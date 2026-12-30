@@ -705,9 +705,9 @@ Covers FR-41 (priority score), FR-50, FR-51 and FR-52. Rewritten for the song un
 
 The score orders curator work only. It is stored with the grade row and its parameter set, and it never reaches the export's trust labels.
 
-**When it runs.** Grading runs:
-- incrementally, for the affected songs, after every decision;
-- in full, at the end of every pipeline run.
+**When it runs.** Grading runs (product owner, 2026-12-30):
+- incrementally, for the affected songs, after every decision, in its transaction;
+- in full, nightly before the publish (`verimu catalog grade`, in `verimu-publish.service`), and by hand after a stage that changes values (seed, categories, focus grow). Until 2026-12-30 the plan was a full run at the end of every pipeline run; those stages are run by hand and rarely.
 
 Every change of bucket appends a row to `grade`. A song that leaves golden appends a row too.
 
@@ -716,6 +716,16 @@ Every change of bucket appends a row to `grade`. A song that leaves golden appen
 - the current score lives in a separate table, `song_priority`, which the grader rebuilds on every run and the ranked queue reads;
 - so a views refresh, which moves the score of almost every song, adds no `grade` rows, and the grade history stays about trust only (FR-52);
 - a past score between grade changes is not stored; it can be recomputed from the dated inputs and the stored parameter set (CLAUDE.md rule 10).
+
+**Built in slice 9 (product owner, 2026-12-30; `slice-9-plan.md`).**
+- `grade/rules.py` is the pure function; `grade/stage.py` loads every song's inputs in a few set queries and writes only what changed. Migration 0014: buckets `text_golden`, `golden`, `not_golden` (none: left out, not a song); `grade.score` and `grade.parameter_set_id`; `song_priority`, a derived table the application may rebuild; parameter set 4 (P-01 with all nine attributes, P-12, P-13, the readiness weights).
+- An attribute takes its best form (title and lyrics have two). A lyrics form that failed a check holds the song back even when the other script is settled. *Missing* and *failed a check* weigh 0 in readiness.
+- Reasons: `{"attributes": [{attribute, field, status, cause}], "people": [{person_id, role}]}`. Cause is one of unchecked, missing, unknown, disputed, not_audited, failed_check. Names are shown from the catalog, so a renamed person adds no grade row.
+- **Confirmed person**: a curator decision verified the person's current name (a person created by a decision counts). Merges (M3) will count too. A person is confirmed once, by a decision about the person, not again for each song; baseline songs are not reviewed again. The person check (a list ordered by how many focus songs credit each person, showing the baseline citation as a starting point) comes with slice 10 (product owner, 2026-12-30).
+- **Mark absent** (FR-15, FR-43): on the item screen, every attribute but the title, worded with the attribute ("Mark absent: this song has no lyricist") so it never reads as dropping the song (product owner, 2026-12-30); `{"absent": true}`, verified, action `enter`, evidence needed (a justification is enough).
+- **Published status**: a text-golden song is published as `text_golden` and shown as *Verified*; other reviewed songs stay *reviewed* (product owner, 2026-12-30).
+- The song page shows the bucket, the reasons and the score; the home page shows text golden and not golden for the focus set and the whole catalog, popular and long-tail side by side (rule 9).
+- On the server on 2026-12-30 every value is *proposed* and no person is confirmed, so every song starts not golden. Applying the baseline labels to the catalog (FR-60) follows in its own slice.
 
 **Consumers (FR-52).** The export and the report get values only through a view that applies the FR-52 label rule. A value is labelled verified only if its status is verified, or provisionally accepted in a passed cohort. Unknown values are exported as explicit `null` with `status = unknown`; absent values as `{"absent": true}` with `status = verified`.
 

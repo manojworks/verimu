@@ -3,8 +3,27 @@
 {% block body %}
 <h1>{{ song.title or '(no Roman title)' }} <span class="deva">{{ song.title_devanagari }}</span></h1>
 <p class="meta">{% if album_id %}<a href="/albums/{{ album_id }}">{{ song.album }}</a>{% endif %}
-  {% if song.year %} · {{ song.year }}{% endif %} · source record {{ source_key or 'none' }}
-  · grade: not graded yet</p>
+  {% if song.year %} · {{ song.year }}{% endif %} · source record {{ source_key or 'none' }}</p>
+<section class="grade" id="grade">
+{% if not grade %}<p class="meta">Grade: not graded yet.</p>
+{% elif grade.bucket is none %}<p class="meta">Grade: left out (not a song).</p>
+{% elif grade.bucket == 'text_golden' %}<p><b class="golden">Text golden</b>
+  <span class="meta">every attribute settled and every credited person confirmed
+  (FR-50) · since {{ grade.graded_at.strftime('%Y-%m-%d') }}</span></p>
+{% else %}<p><b>Not golden</b>
+  {% if grade.priority %}<span class="meta">· priority {{ grade.priority.score }}
+    (readiness {{ grade.priority.readiness }}, popularity {{ grade.priority.popularity }})</span>{% endif %}
+  <span class="meta">· since {{ grade.graded_at.strftime('%Y-%m-%d') }}</span></p>
+  <details><summary>What holds it back ({{ grade.reasons.attributes | length }} attribute{{ '' if grade.reasons.attributes | length == 1 else 's' }}, {{ grade.reasons.people | length }} {{ 'person' if grade.reasons.people | length == 1 else 'people' }})</summary>
+  <ul class="reasons">
+  {% for r in grade.reasons.attributes %}<li>{{ attribute_labels.get(r.attribute, r.attribute) }}:
+    {{ cause_labels.get(r.cause, r.cause) }}{% if r.checks %} ({{ r.checks | join(', ') }}){% endif %}
+    {% if r.attribute in ('title', 'lyrics') %}<span class="meta">{{ fields[r.field].label if r.field in fields else r.field }}</span>{% endif %}</li>{% endfor %}
+  {% for r in grade.reasons.people %}<li><a href="/people/{{ r.person_id }}">{{ person_names.get(r.person_id, r.person_id) }}</a>
+    ({{ role_labels.get(r.role, r.role) }}): not confirmed yet</li>{% endfor %}
+  </ul></details>
+{% endif %}
+</section>
 {% if not_a_song %}<p class="error" id="not-a-song">A curator decided this record is not a song. It is left out of
   the focus set, grading and the export. To restore it, use <i>Flag or correct</i> on “Is it a song?”.</p>{% endif %}
 <table class="list song">

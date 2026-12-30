@@ -64,8 +64,9 @@
   <fieldset class="actions"><legend>Action</legend>
     {% for a, key, label in [('accept', 'a', 'Accept current value'),
                              ('enter', 'e', 'Enter a value'),
+                             ('absent', 'b', 'Mark absent: ' ~ absent_text(fld)),
                              ('reject', 'r', 'Reject (becomes unknown)'),
-                             ('unknown', 'u', 'Mark unknown')] %}
+                             ('unknown', 'u', 'Mark unknown')] if a != 'absent' or absent_ok %}
     <label><input type="radio" name="action" value="{{ a }}" data-key="{{ key }}"
       {{ 'checked' if form.get('action') == a }}> {{ label }} <kbd>{{ key }}</kbd></label>
     {% endfor %}

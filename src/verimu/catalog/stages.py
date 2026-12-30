@@ -14,6 +14,7 @@ from sqlalchemy import Engine, insert, select
 from verimu.catalog import transfer
 from verimu.catalog.adapters import lyrics_files, pg_source, popularity_lists, youtube_views
 from verimu.catalog.adapters.pg_source import TableName
+from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.history.runs import pipeline_run
 from verimu.catalog.history.snapshots import (
     SnapshotSummary,
@@ -274,9 +275,9 @@ def search_query(conn, recording_id: int) -> str:
     title = current_value(conn, "recording", recording_id, "title_roman")
     album_value = current_value(conn, "recording", recording_id, "album")
     album_name = ""
-    if album_value is not None and isinstance(album_value.value, dict):
-        album_name = names(conn, "album", [album_value.value["album_id"]]).get(
-            album_value.value["album_id"], "")
+    aid = view.album_id(album_value.value) if album_value is not None else None
+    if aid is not None:
+        album_name = names(conn, "album", [aid]).get(aid, "")
     return " ".join(str(x) for x in (title.value if title else "", album_name) if x).strip()
 
 
@@ -817,5 +818,25 @@ def names_queue(catalog: Engine, vocabulary: category_list.Vocabulary) -> dict[s
     with pipeline_run(catalog, "names_queue") as run:
         with catalog.begin() as conn:
             report["created"] = namelink.create_items(conn, run.id, new)
+        run.report.update(report)
+    return run.report
+
+
+def grade(catalog: Engine) -> dict[str, Any]:
+    """Grade every record: text golden or not golden, with reasons, and the priority score of
+    focus songs that are not golden (design §13; slice 9). Records a run only when a grade row
+    is added or a score changes; a rerun on the same inputs writes nothing (rule 10)."""
+    with catalog.connect() as conn:
+        changes = grade_stage.plan(conn)
+        report: dict[str, Any] = {
+            "graded": sum(1 for b in changes.buckets.values() if b is not None),
+            "grade_rows": len(changes.grades), "scores_written": len(changes.upserts),
+            "scores_removed": len(changes.removed),
+            "buckets": grade_stage.counts(conn, changes.buckets)}
+    if changes.empty:
+        return report
+    with pipeline_run(catalog, "grade") as run:
+        with catalog.begin() as conn:
+            grade_stage.write(conn, changes, run_id=run.id)
         run.report.update(report)
     return run.report

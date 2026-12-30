@@ -8,7 +8,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import inspect
 
-from verimu.catalog.model.tables import HISTORY_TABLES, WORKING_TABLES, metadata
+from verimu.catalog.model.tables import DERIVED_TABLES, HISTORY_TABLES, WORKING_TABLES, metadata
 
 FIRST_COLUMN = {t.name: next(iter(t.columns)).name for t in metadata.sorted_tables}
 
@@ -50,7 +50,7 @@ def populate(conn, sql) -> dict[str, int]:
     sql(conn, "INSERT INTO merge_event (entity_type, kind, survivor_id, merged_ids, decision_id) "
               "VALUES ('person', 'merge', :p, ARRAY[:p]::bigint[], :d)",
         p=ids["person"], d=ids["decision"])
-    sql(conn, "INSERT INTO grade (recording_id, grade, run_id) VALUES (:e, 'bronze', :r)",
+    sql(conn, "INSERT INTO grade (recording_id, grade, run_id) VALUES (:e, 'not_golden', :r)",
         e=ids["recording"], r=ids["run"])
     ids["sample"] = one("INSERT INTO baseline_sample (kind, seed, parameter_set_id) "
                         "VALUES ('initial', 42, 1) RETURNING id")
@@ -81,6 +81,9 @@ def populate(conn, sql) -> dict[str, int]:
                        r=ids["run"])
     sql(conn, "INSERT INTO focus_member VALUES (:f, :e, 'popular')",
         f=ids["focus"], e=ids["recording"])
+    sql(conn, "INSERT INTO song_priority (recording_id, readiness, popularity, audio, score, "
+              "parameter_set_id, run_id) VALUES (:e, 0.3, 0.2, 0, 0.21, 1, :r)",
+        e=ids["recording"], r=ids["run"])
     return ids
 
 
@@ -95,8 +98,25 @@ def test_model_matches_database(app_conn):
 
 
 def test_every_table_is_classified():
-    assert set(HISTORY_TABLES) | set(WORKING_TABLES) == {t.name for t in metadata.sorted_tables}
-    assert not set(HISTORY_TABLES) & set(WORKING_TABLES)
+    classes = (set(HISTORY_TABLES), set(WORKING_TABLES), set(DERIVED_TABLES))
+    assert set().union(*classes) == {t.name for t in metadata.sorted_tables}
+    assert sum(len(c) for c in classes) == len(set().union(*classes))
+
+
+def test_derived_rows_can_be_rebuilt(app_conn, sql):
+    """Design §13 (migration 0014): song_priority is rebuilt by the grader."""
+    ids = populate(app_conn, sql)
+    sql(app_conn, "UPDATE song_priority SET score = 0.5 WHERE recording_id = :e",
+        e=ids["recording"])
+    sql(app_conn, "DELETE FROM song_priority")
+
+
+def test_grade_buckets_are_golden_or_not(app_conn, sql, rejected):
+    """Spec FR-50 (migration 0014): gold, silver and bronze are gone."""
+    ids = populate(app_conn, sql)
+    with rejected(app_conn, "grade_grade_check"):
+        sql(app_conn, "INSERT INTO grade (recording_id, grade, run_id) VALUES (:e, 'gold', :r)",
+            e=ids["recording"], r=ids["run"])
 
 
 def test_app_role_can_write_every_table(app_conn, sql):

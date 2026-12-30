@@ -37,6 +37,19 @@ are frozen (FR-60).</p>
      Next item (n)</a>
      <span class="hint">{{ counts.values() | sum }} open item{{ '' if counts.values() | sum == 1 else 's' }}</span></p>
 </section>
+{% if grades.focus or grades.catalog %}
+<section class="grades" id="grades">
+  <h2>Grades</h2>
+  <table class="list"><tr><th></th><th>Text golden</th><th>Not golden</th></tr>
+  {% for scope, label in [('focus', 'Focus set'), ('catalog', 'Whole catalog')] %}{% set g = grades[scope] %}
+    <tr><td>{{ label }}</td>
+      {% for b in ['text_golden', 'not_golden'] %}<td><b>{{ '{:,}'.format(g.get(b, 0)) }}</b>
+        <span class="meta">popular {{ '{:,}'.format(g.get(b ~ '_popular', 0)) }} · long-tail {{ '{:,}'.format(g.get(b ~ '_long_tail', 0)) }}</span></td>{% endfor %}</tr>
+  {% endfor %}</table>
+  <p class="hint">A song is text golden when all nine attributes are settled and every credited
+    person is confirmed (FR-50). Graded nightly and after each decision.</p>
+</section>
+{% endif %}
 {% if view_checks %}
 <section class="metric">
   <h2>Upload-count checks (1950s–1980s)</h2>

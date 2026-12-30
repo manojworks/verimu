@@ -43,7 +43,7 @@ A pure function of one song's inputs:
 
 **Reasons**, one entry each:
 - `{field, status, cause}`, where cause is one of: unchecked, missing, unknown, disputed, not audited, or failed check (with the check's name);
-- `{person_id, name, role}` for each person who is not confirmed.
+- `{person_id, role}` for each person who is not confirmed; the name is shown from the catalog, so a renamed person adds no grade row.
 
 **Left out** (product owner, 2026-12-25): records marked *not a song* get no grade. If a graded record is later marked, it gets one row with no bucket and the reason *not a song*. A record restored as a song is graded again.
 

@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import Connection, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.model import published as P
 from verimu.catalog.model.tables import (
     baseline_label,
@@ -41,7 +42,15 @@ from verimu.catalog.publish.build import (
 from verimu.catalog.review import view
 
 STATUS = "reviewed"
-"""Until the grader exists (slice 9), every published song is *reviewed*."""
+"""A reviewed song that the grader has not found text golden (design §13)."""
+
+
+def statuses(conn: Connection, ids: list[int]) -> dict[int, str]:
+    """`text_golden` for a song the grader found text golden, else *reviewed* (product owner,
+    2026-12-30). The player shows text_golden as *Verified*."""
+    golden = {rid for rid, b in grade_stage.current_buckets(conn, ids).items()
+              if b == "text_golden"}
+    return {rid: "text_golden" if rid in golden else STATUS for rid in ids}
 _ATTR_COLUMNS = ("origin", "answer", "evidence_kind", "decided_at", "value", "matches",
                  "source_value")
 TYPED_POSITION = 1000
@@ -200,6 +209,7 @@ def summary(conn: Connection, reviewed: list[int]) -> dict[str, int]:
 @dataclass
 class Plan:
     songs: dict[int, Song]
+    status: dict[int, str] = field(default_factory=dict)
     new: list[int] = field(default_factory=list)
     changed: dict[int, list[str]] = field(default_factory=dict)
     """Song id -> the attributes that changed (and "popularity")."""
@@ -236,7 +246,7 @@ def _attr_row(a) -> dict[str, Any]:
 
 def plan(conn: Connection, vocabulary: Vocabulary) -> Plan:
     songs = desired(conn, vocabulary)
-    p = Plan(songs)
+    p = Plan(songs, statuses(conn, sorted(songs)))
     have = {r.id: r for r in conn.execute(select(P.song))}
     attrs: dict[int, dict[str, dict[str, Any]]] = {}
     for r in conn.execute(select(P.song_attribute)):
@@ -251,7 +261,7 @@ def plan(conn: Connection, vocabulary: Vocabulary) -> Plan:
         diff = [a for a, v in s.attributes.items()
                 if _attr_row(v) != attrs.get(sid, {}).get(a)]
         diff += [a for a in set(attrs.get(sid, {})) - set(s.attributes)]
-        if (row.status, row.reviewed_at) != (STATUS, s.reviewed_at):
+        if (row.status, row.reviewed_at) != (p.status[sid], s.reviewed_at):
             diff.append("status")
         sr = search.get(sid)
         if sr is None or (sr.views, sr.list_score) != (s.views, s.list_score):
@@ -298,10 +308,11 @@ def _clear(conn: Connection, sid: int) -> None:
         conn.execute(delete(t).where(t.c.song_id == sid))
 
 
-def _write_song(conn: Connection, s: Song, run_id: int, categories: dict[str, int]) -> None:
+def _write_song(conn: Connection, s: Song, run_id: int, categories: dict[str, int],
+                status: str = STATUS) -> None:
     film_id = _ref_id(conn, P.film, "catalog_album_id", s.film) if s.film else None
     row = {"title_en": s.title_en, "title_dn": s.title_dn, "film_id": film_id,
-           "release_year": s.release_year, "status": STATUS, "reviewed_at": s.reviewed_at,
+           "release_year": s.release_year, "status": status, "reviewed_at": s.reviewed_at,
            "published_at": func.now(), "publish_run": run_id}
     conn.execute(pg_insert(P.song).values(id=s.id, **row)
                  .on_conflict_do_update(index_elements=[P.song.c.id], set_=row))
@@ -335,15 +346,16 @@ def apply(conn: Connection, p: Plan, run_id: int, change_log: bool = True) -> No
     changes: list[dict[str, Any]] = []
     for sid in p.new:
         s = p.songs[sid]
-        _write_song(conn, s, run_id, categories)
+        _write_song(conn, s, run_id, categories, p.status.get(sid, STATUS))
         changes += [{"song_id": sid, "attribute": a, "old_value": None, "new_value": v.value,
                      "reason": "new_song"} for a, v in s.attributes.items()]
     for sid, attrs in sorted(p.changed.items()):
         s = p.songs[sid]
-        _write_song(conn, s, run_id, categories)
+        _write_song(conn, s, run_id, categories, p.status.get(sid, STATUS))
         for a in attrs:
             new = s.attributes[a].value if a in s.attributes else (
-                {"views": s.views, "list_score": s.list_score} if a == "popularity" else None)
+                {"views": s.views, "list_score": s.list_score} if a == "popularity"
+                else p.status.get(sid) if a == "status" else None)
             changes.append({"song_id": sid, "attribute": a, "old_value": p.old.get((sid, a)),
                             "new_value": new, "reason": "changed"})
     for sid in p.removed:

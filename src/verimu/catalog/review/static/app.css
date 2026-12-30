@@ -76,3 +76,8 @@ details.how-used ul { margin: .4rem 0 0 1.2rem; padding: 0; }
 .tag-boxes .tag-group { column-span: all; margin: .3rem 0 .1rem; }
 fieldset .tag-boxes input[type=checkbox],
 table.labels td.entry .tag-boxes input[type=checkbox] { width: auto; }
+
+/* Grades (design §13) */
+.golden { color: #2f6b2f; }
+section.grade { margin: 0.5rem 0 1rem; }
+ul.reasons { margin: 0.25rem 0 0 1.25rem; }
