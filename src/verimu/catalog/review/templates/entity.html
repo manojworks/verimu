@@ -2,6 +2,12 @@
 {% block body %}
 <p class="meta">{{ what }}{% if detail %} · {{ detail }}{% endif %}</p>
 <h1>{{ title }}</h1>
+{% if what == 'Person' %}
+  {% if confirmed %}<p><span class="state ok">confirmed</span> <span class="meta">A curator verified this name.</span></p>
+  {% else %}<form method="post" action="/people/{{ entity_id }}/check"><p><span class="state todo">not confirmed</span>
+    <button id="check-person">Check this person</button>
+    <span class="meta">Songs that credit this person cannot become golden until the name is confirmed.</span></p></form>{% endif %}
+{% endif %}
 <p><a href="/?{{ filter_key }}={{ entity_id }}">Open review items for these songs</a></p>
 <table class="list">{% for s in songs %}<tr><td><a href="/songs/{{ s.id }}">{{ s.title }}</a></td>
   <td class="deva">{{ s.title_devanagari }}</td><td>{{ s.album }}</td><td>{{ s.year }}</td></tr>{% endfor %}

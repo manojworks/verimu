@@ -169,6 +169,18 @@ The `published` schema holds the reviewed songs (`intent/music-player/plan.md` �
 
 Run `vc grade` by hand after a stage that changes values (seed, categories, focus grow).
 
+**Person checks (slice 10a, design §13).** After `vc db upgrade` (migration 0015):
+
+| Step | Command | Check |
+|---|---|---|
+| Queue | `vc people queue` | person checks created, with the number on songs that wait only for people; a rerun creates 0 and closes 0 |
+| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs baseline apply, grade, publish, names queue, people queue |
+| Curator app (sudo) | `sudo systemctl restart verimu-curator` | the home page lists *Person checks* (band 2) with a Start button; the first ones are people on songs that wait only for people |
+
+A confirmed person counts on every song that credits them; those songs are regraded at once.
+A person the curator could not tell is not asked again by the nightly queue; the person page's
+*Check this person* opens a new check.
+
 **Baseline answers applied (slice 16, spec FR-60, design §11.2).** No migration. After the pull:
 
 | Step | Command | Check |
@@ -176,7 +188,7 @@ Run `vc grade` by hand after a stage that changes values (seed, categories, focu
 | First apply | `vc baseline apply` | answers applied by attribute, with verified and unknown counts; the rest listed as not applied (names waiting for a name link, and so on); the songs touched are regraded |
 | Rerun | `vc baseline apply` | 0 applied, and no run recorded |
 | Publish | `vc publish` | "Nothing changed": the player already shows the labels |
-| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs baseline apply, grade, publish, names queue |
+| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs baseline apply, grade, publish, names queue (and, from slice 10a, people queue) |
 | Curator app (sudo) | `sudo systemctl restart verimu-curator` | a baseline song's page shows its answers as *verified*, with the curator's citation |
 
 An answer is applied once. An attribute with a name still waiting for a link is applied on the

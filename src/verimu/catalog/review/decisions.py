@@ -120,6 +120,37 @@ def _insert_value(conn: Connection, *, entity_type: str, entity_id: int, fld: st
     return value_id
 
 
+def record_decision(conn: Connection, item_id: int, curator_id: int, action: str,
+                    evidence: Evidence, timer_id: int | None = None) -> int:
+    """The `decision` row, with the time logged on the item's timer (AC-12)."""
+    seconds, capped = 0, False
+    if timer_id is not None:
+        timed = timelog.beat(conn, timer_id, curator_id)
+        if timed is not None:
+            seconds, capped = timed
+    _, params = current_parameter_set(conn)
+    decision_id = conn.execute(insert(decision).values(
+        review_item_id=item_id, curator_id=curator_id, action=action,
+        evidence_kind=evidence.kind, citation=evidence.citation.strip() or None,
+        citation_url=evidence.citation_url.strip() or None,
+        justification=evidence.justification.strip() or None, seconds_spent=seconds,
+        seconds_capped=capped, single_reviewer=not params.get("second_review_enabled", False),
+    ).returning(decision.c.id)).scalar_one()
+    if timer_id is not None:
+        timelog.attach(conn, timer_id, decision_id)
+    return decision_id
+
+
+def copy_sources(conn: Connection, from_id: int, to_id: int) -> None:
+    """An accepted value keeps the snapshot references of the value it confirms (AC-06)."""
+    links = conn.execute(select(field_value_source).where(
+        field_value_source.c.field_value_id == from_id)).all()
+    if links:
+        conn.execute(insert(field_value_source), [
+            {"field_value_id": to_id, "source_record_id": r.source_record_id, "role": r.role}
+            for r in links])
+
+
 def _new_entity(conn: Connection, decision_id: int, table, entity_type: str, name: str,
                 attrs: dict[str, str]) -> int:
     name = " ".join(name.split())
@@ -206,22 +237,8 @@ def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidenc
                 if isinstance(p, int) and not _exists(conn, person, p):
                     raise DecisionError(f"Person {p} does not exist.")
 
-    seconds, capped = 0, False
-    if timer_id is not None:
-        timed = timelog.beat(conn, timer_id, curator_id)
-        if timed is not None:
-            seconds, capped = timed
-    _, params = current_parameter_set(conn)
-    decision_id = conn.execute(insert(decision).values(
-        review_item_id=item_id, curator_id=curator_id,
-        action="enter" if action == "absent" else action,
-        evidence_kind=evidence.kind, citation=evidence.citation.strip() or None,
-        citation_url=evidence.citation_url.strip() or None,
-        justification=evidence.justification.strip() or None, seconds_spent=seconds,
-        seconds_capped=capped, single_reviewer=not params.get("second_review_enabled", False),
-    ).returning(decision.c.id)).scalar_one()
-    if timer_id is not None:
-        timelog.attach(conn, timer_id, decision_id)
+    decision_id = record_decision(conn, item_id, curator_id,
+                                  "enter" if action == "absent" else action, evidence, timer_id)
 
     outcome = Outcome(decision_id, 0)
     kind = RECORDING_FIELDS[fld].kind
@@ -264,12 +281,7 @@ def decide(conn: Connection, item_id: int, curator_id: int, action: str, evidenc
         supersedes=current.id if current is not None else None, script=script,
         keyed=kind in KEYED_KINDS)
     if action == "accept":
-        links = conn.execute(select(field_value_source).where(
-            field_value_source.c.field_value_id == current.id)).all()
-        if links:
-            conn.execute(insert(field_value_source), [
-                {"field_value_id": outcome.value_id, "source_record_id": r.source_record_id,
-                 "role": r.role} for r in links])
+        copy_sources(conn, current.id, outcome.value_id)
     conn.execute(update(review_item).where(review_item.c.id == item_id)
                  .values(state="done", closed_at=func.now()))
     grade_stage.regrade(conn, [recording_id], decision_id)

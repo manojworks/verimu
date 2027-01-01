@@ -32,7 +32,8 @@
       radio.checked = true;
       radio.dispatchEvent(new Event("change", { bubbles: true }));
       if (e.key === "e" || e.key === "w") {
-        const first = document.querySelector("fieldset.value input, fieldset.value textarea");
+        const first = document.querySelector("fieldset.value input, fieldset.value textarea, " +
+                                              "input.new-name");
         if (first) { e.preventDefault(); first.focus(); }
       }
       return;
@@ -40,6 +41,17 @@
     const link = document.querySelector('a[data-key="' + e.key + '"]');
     if (link) { window.location = link.href; }
   });
+
+  // "Use this citation" (person check): copy a citation the curator gave before into the
+  // evidence fields. The curator still chooses and saves.
+  document.querySelectorAll("button.use-citation").forEach((b) => b.addEventListener("click", () => {
+    const f = b.closest("form");
+    const kind = b.dataset.kind === "assertion" ? "assertion" : "citation";
+    f.querySelector('input[name=evidence_kind][value="' + kind + '"]').checked = true;
+    f.querySelector("input[name=citation]").value = b.dataset.citation || "";
+    f.querySelector("input[name=citation_url]").value = b.dataset.url || "";
+    f.querySelector("textarea[name=justification]").value = b.dataset.justification || "";
+  }));
 
   // Show the value fields only for "enter" (or a new person or album on a name link).
   const form = document.getElementById("decide-form");

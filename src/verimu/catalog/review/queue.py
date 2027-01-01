@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sqlalchemy import Connection, and_, case, func, insert, or_, select, text
+from sqlalchemy import Connection, Integer, and_, case, func, insert, or_, select, text
 
 from verimu.catalog.model.tables import baseline_sample, review_item
 from verimu.catalog.review.fields import RECORDING_FIELDS
@@ -22,13 +22,18 @@ KIND_LABELS = {
     "curator_raised": "Flagged by curators",
     "view_check": "Upload checks",
     "name_link": "Name links",
+    "person_check": "Person checks",
 }
 """How each kind of review item is named to curators."""
 
 SEGMENT_ORDER = case((review_item.c.segment == "long_tail", 0),
                      (review_item.c.segment.is_(None), 1), else_=2)
-ORDER = (review_item.c.band, review_item.c.is_core.desc(), review_item.c.records_affected.desc(),
-         SEGMENT_ORDER, review_item.c.created_at, review_item.c.id)
+WAITING = func.coalesce(review_item.c.target["waiting"].astext.cast(Integer), 0) > 0
+"""A person check for someone credited on songs that wait only for people (product owner,
+2027-01-01): those come first in band 2, so the first songs become text golden soonest."""
+ORDER = (review_item.c.band, review_item.c.is_core.desc(), WAITING.desc(),
+         review_item.c.records_affected.desc(), SEGMENT_ORDER, review_item.c.created_at,
+         review_item.c.id)
 
 
 @dataclass(frozen=True)

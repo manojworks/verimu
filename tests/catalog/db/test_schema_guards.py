@@ -119,6 +119,16 @@ def test_grade_buckets_are_golden_or_not(app_conn, sql, rejected):
             e=ids["recording"], r=ids["run"])
 
 
+def test_person_check_and_song_review_are_review_kinds(app_conn, sql, rejected):
+    """Design §11.1 (migration 0015; slice 10): two new kinds, and no others."""
+    for kind, band in (("person_check", 2), ("song_review", 1)):
+        sql(app_conn, "INSERT INTO review_item (kind, band, target) VALUES (:k, :b, '{}')",
+            k=kind, b=band)
+    with rejected(app_conn, "review_item_kind_check"):
+        sql(app_conn, "INSERT INTO review_item (kind, band, target) "
+                      "VALUES ('person_review', 2, '{}')")
+
+
 def test_app_role_can_write_every_table(app_conn, sql):
     populate(app_conn, sql)
 

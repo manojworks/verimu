@@ -15,7 +15,7 @@ Requirement IDs in code, tests and commits refer to these files.
 - `uv sync`: install.
 - `uv run ruff check`: lint (line length 100).
 - `uv run pytest`: all tests. Database tests (`tests/catalog/db`, `tests/player/db`, `tests/player/browser`, marker `db`) start PostgreSQL 19 through testcontainers (another image: `VERIMU_TEST_PG_IMAGE`), so Docker must be running. Otherwise they are skipped, not failed. Browser tests (`tests/player/browser`, marker `browser`) also need Chromium once: `uv run playwright install chromium`.
-- `uv run verimu catalog --help`: the CLI. One command per pipeline stage (`db upgrade`, `survey`, `ingest`, `snapshot freeze`, `seed`, `categories`, `grade`, `publish`, `views`, `lists`, `segment`, `focus`, `baseline draw`, `baseline apply`, `export trial`, `import trial`, `curator`, `names queue`, `serve`).
+- `uv run verimu catalog --help`: the CLI. One command per pipeline stage (`db upgrade`, `survey`, `ingest`, `snapshot freeze`, `seed`, `categories`, `grade`, `publish`, `views`, `lists`, `segment`, `focus`, `baseline draw`, `baseline apply`, `export trial`, `import trial`, `curator`, `names queue`, `people queue`, `serve`).
 - `uv run verimu player serve`: the music player, its API and web pages (`intent/music-player/plan.md`).
 - `cd web/player && npm ci && npm run build`: build the player's web pages (Node 24) into `src/verimu/player/web/`. Commit the build with the source; CI fails if they differ. `npm start` serves the pages with live reload on :4200, using the API on :8770.
 - CI (`.github/workflows/ci.yml`) runs ruff and pytest on every push.

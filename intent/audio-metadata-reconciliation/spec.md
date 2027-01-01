@@ -285,12 +285,12 @@ Entities:
 ### Curator capacity
 - **FR-48** The product owner sets a weekly curator budget in person-hours (current value: **4 person-hours per week**). Review work is drawn from these priority bands, in order:
   1. song review (FR-41), which takes in conflicts and single-source values of text attributes (product owner, 2026-12-23);
-  2. person merges;
+  2. people: person checks, which confirm each credited person once (product owner, 2026-12-30), and person merges;
   3. the baseline sample (FR-60), which must be complete before any "after cleanup" figure is reported. Because the baseline is verified against a frozen snapshot, cleanup in bands 1 and 2 can go ahead before it is complete;
   4. audit samples;
   5. all other queue items (upload checks, record merges below P-05, external and audio links, list entries (FR-49)).
 
-  **Baseline share** (P-14, product owner, 2026-12-24): until the baseline is complete, P-14 of the weekly budget goes to band 3 and the rest to the other bands in order, so song review never starves the baseline.
+  **Baseline share** (P-14, product owner, 2026-12-24): until the baseline is complete, P-14 of the weekly budget goes to band 3 and the rest to the other bands in order, so song review never starves the baseline. The share is a guide for the curator, not a queue rule: the general *Next* stays in band order, and the share may change (product owner, 2027-01-01).
 
   The system estimates the time each band needs from logged review times (FR-43). It reports the projected number of weeks to clear each band. It flags any cohort whose values are provisionally accepted but not yet audited; such values cannot make a song golden (FR-50).
 - **FR-49** **List-entry review** (product owner, 2026-12-24). Curated-list data is kept after it adds to popularity, and the entries the matcher could not place are resolved by the curator.

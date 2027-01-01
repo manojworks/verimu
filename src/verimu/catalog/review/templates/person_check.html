@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Person check · {{ p.name }}{% endblock %}
+{% block body %}
+{% set states = {'waiting': ('todo', 'waits only for people'), 'open': ('open', 'not golden yet'),
+                 'golden': ('ok', 'golden'), 'outside': ('open', 'outside the focus set')} %}
+<section class="item-head">
+  {% if stream_left is defined %}<p class="stream">Working on
+    <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ stream_left }} left ·
+    <a href="/">switch</a></p>{% endif %}
+  <p class="meta">Item {{ item.id }} · band {{ item.band }} · person check · person #{{ p.person_id }}
+    {% if p.waiting %}· credited on {{ p.waiting }} song{{ '' if p.waiting == 1 else 's' }} that
+    wait{{ 's' if p.waiting == 1 }} only for people{% endif %}</p>
+  <h1><a href="/people/{{ p.person_id }}" target="_blank" rel="noopener">{{ p.name }}</a>
+    <a class="button search-title" id="google-search" target="_blank" rel="noopener"
+       href="https://www.google.com/search?q={{ query | urlencode | replace('%20', '+') }}">Google
+       “{{ query }}”</a></h1>
+  <h2>Is this person's name right, as spelt here?</h2>
+  <p class="hint">Check the name against a source you trust. Once you confirm it, the person
+    is confirmed on every song that credits them.</p>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/items/{{ item.id }}/decide" id="decide-form" class="person-check">
+<input type="hidden" name="timer_id" value="{{ timer or '' }}" id="timer-id">
+<input type="hidden" name="query" value="{{ query_string }}">
+<input type="hidden" name="return_to" value="{{ return_to or '' }}">
+<div class="cols">
+<section class="evidence-panel">
+  <table class="facts">
+    <tr><th>Kind</th><td>{{ kind_labels_person.get(p.kind, p.kind) if p.kind else 'Not set yet' }}</td></tr>
+    <tr><th>Credited as</th><td>{% for label, n in p.roles %}{% if loop.first %}<b>{{ label }} {{ n }}</b>{% else %}{{ label }} {{ n }}{% endif %}{{ ' · ' if not loop.last }}{% else %}<span class="meta">no credits</span>{% endfor %}</td></tr>
+    <tr><th>Songs</th><td>{{ '{:,}'.format(p.songs) }} in the catalog · {{ '{:,}'.format(p.focus) }} in the focus set{% if p.years %} · {{ p.years }}{% endif %}</td></tr>
+  </table>
+  <h3>Example songs</h3>
+  <table class="list examples">
+    <tr><th>Song</th><th>Film</th><th>Year</th><th>As</th><th></th></tr>
+    {% for e in p.examples %}{% set st = states[e.state] %}
+    <tr><td><a href="/songs/{{ e.song.id }}" target="_blank" rel="noopener">{{ e.song.title or e.song.title_devanagari }}</a></td>
+      <td>{{ e.song.album }}</td><td>{{ e.song.year }}</td><td>{{ e.roles }}</td>
+      <td><span class="state {{ st[0] }}">{{ st[1] }}</span></td></tr>
+    {% endfor %}
+  </table>
+  {% if p.songs > p.examples | length %}<p class="meta"><a href="/people/{{ p.person_id }}" target="_blank" rel="noopener">All {{ '{:,}'.format(p.songs) }} songs</a></p>{% endif %}
+  <h3>Your citations on songs that credit this person</h3>
+  {% for c in p.citations %}
+  <div class="cite"><span>“{{ c.citation or c.justification }}”{% if c.citation_url %} <a href="{{ c.citation_url }}" target="_blank" rel="noopener">link</a>{% endif %}
+    <span class="meta">on {{ c.song.title or c.song.title_devanagari }}{% if c.song.year %} ({{ c.song.year }}){% endif %}, {{ c.role | lower }}</span></span>
+    <button type="button" class="use-citation" data-kind="{{ c.kind }}" data-citation="{{ c.citation }}"
+      data-url="{{ c.citation_url }}" data-justification="{{ c.justification }}">Use this citation</button></div>
+  {% else %}
+  <p class="hint">None yet: no curator decision has credited this person.</p>
+  {% endfor %}
+  {% if p.similar %}
+  <h3>Similar names in the catalog</h3>
+  <ul class="similar">{% for c in p.similar %}
+    <li><a href="/people/{{ c.entity_id }}" target="_blank" rel="noopener">{{ c.name }}</a>
+      <span class="meta">#{{ c.entity_id }} · {% for f, label, n in c.roles %}{{ label }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}{% if c.years %} · {{ c.years }}{% endif %}</span></li>
+  {% endfor %}</ul>
+  <p class="hint">Shown for reference only. If one is the same person, confirm the better-spelt
+    name; the two are merged later (person merges, M3).</p>
+  {% endif %}
+</section>
+<section class="decide-panel">
+  {% if item.state != 'open' %}<p class="hint">This item is {{ item.state }}.</p>{% endif %}
+  <fieldset class="actions"><legend>The name</legend>
+    <label><input type="radio" name="choice" value="accept" data-key="a"
+      {{ 'checked' if form.get('choice', 'accept') == 'accept' }}> The name is right as it is <kbd>a</kbd></label>
+    <label><input type="radio" name="choice" value="enter" data-key="e"
+      {{ 'checked' if form.get('choice') == 'enter' }}> Correct the spelling <kbd>e</kbd></label>
+    <input name="new_name" class="new-name" aria-label="The right spelling"
+      value="{{ form.get('new_name', p.name) }}">
+    <label><input type="radio" name="choice" value="unknown" data-key="u"
+      {{ 'checked' if form.get('choice') == 'unknown' }}> Can't tell <kbd>u</kbd></label>
+  </fieldset>
+  <fieldset class="actions"><legend>Kind</legend>
+    {% for k, label in kind_labels_person.items() %}
+    <label><input type="radio" name="person_kind" value="{{ k }}"
+      {{ 'checked' if form.get('person_kind', p.kind or 'individual') == k }}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="evidence"><legend>Evidence</legend>
+    <label><input type="radio" name="evidence_kind" value="citation"
+      {{ 'checked' if form.get('evidence_kind', 'citation') == 'citation' }}> Citation</label>
+    <label><input type="radio" name="evidence_kind" value="assertion"
+      {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion</label>
+    <label>Source <input name="citation" value="{{ form.get('citation', '') }}"
+      placeholder="e.g. film credits, HFGK, an LP sleeve"></label>
+    <label>Link <span class="meta">(optional)</span>
+      <input name="citation_url" value="{{ form.get('citation_url', '') }}"></label>
+    <label>How do you know? <span class="meta">(for a curator assertion)</span>
+      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <p class="hint">“Can't tell” needs no evidence. The person then stays unconfirmed, and the
+      songs that credit them cannot become golden yet.</p>
+  </fieldset>
+  {% if item.state == 'open' %}
+  <p><button class="primary">Save</button>
+     <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
+  <p class="meta" id="on-save">On save: the name is verified, the person is confirmed, and
+    {{ 'their song is' if p.songs == 1 else 'their ' ~ '{:,}'.format(p.songs) ~ ' songs are' }} regraded.
+    {% if p.unlocks %}<b>{{ p.unlocks }} song{{ ' becomes' if p.unlocks == 1 else 's become' }} text golden.</b>{% endif %}</p>
+  {% endif %}
+</section>
+</div>
+</form>
+{% endblock %}

@@ -46,7 +46,7 @@ from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.publish import sync as publish_sync
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
-from verimu.catalog.review import label_apply, namelink, view
+from verimu.catalog.review import label_apply, namelink, people, view
 from verimu.catalog.review.view import current_value, names
 from verimu.catalog.seed import seed as seed_module
 from verimu.catalog.seed.mapping import Mapping
@@ -818,6 +818,29 @@ def names_queue(catalog: Engine, vocabulary: category_list.Vocabulary) -> dict[s
     with pipeline_run(catalog, "names_queue") as run:
         with catalog.begin() as conn:
             report["created"] = namelink.create_items(conn, run.id, new)
+        run.report.update(report)
+    return run.report
+
+
+def people_queue(catalog: Engine) -> dict[str, Any]:
+    """Person checks (design §11.2, §13; slice 10a): one band-2 item per unconfirmed person
+    credited on a focus song that is not golden (FR-06). Run after the grader. It refreshes
+    the counts that order open items and closes, as superseded, those no longer needed.
+    Records a run only when it writes something (rule 10)."""
+    with catalog.connect() as conn:
+        found = people.needs(conn)
+        p = people.plan_items(conn, found)
+    report: dict[str, Any] = {
+        "people": len(found), "waiting_people": sum(1 for n in found.values() if n.waiting),
+        "created": len(p.new), "refreshed": len(p.refresh), "superseded": len(p.superseded)}
+    if p.empty:
+        return report
+    with pipeline_run(catalog, "people_queue") as run:
+        with catalog.begin() as conn:
+            p = people.plan_items(conn, people.needs(conn))
+            people.write_items(conn, p, run.id)
+            report.update(created=len(p.new), refreshed=len(p.refresh),
+                          superseded=len(p.superseded))
         run.report.update(report)
     return run.report
 

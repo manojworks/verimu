@@ -46,6 +46,9 @@ app.add_typer(baseline_app, name="baseline")
 names_app = typer.Typer(no_args_is_help=True,
                         help="Name links: typed names a reviewer links (design \u00a711.7).")
 app.add_typer(names_app, name="names")
+people_app = typer.Typer(no_args_is_help=True,
+                         help="Person checks: each person confirmed once (design \u00a713).")
+app.add_typer(people_app, name="people")
 export_app = typer.Typer(no_args_is_help=True, help="Write catalog data to files.")
 app.add_typer(export_app, name="export")
 import_app = typer.Typer(no_args_is_help=True, help="Load catalog data from files.")
@@ -693,6 +696,16 @@ def names_queue(
     r = stages.names_queue(_app_engine(), vocabulary)
     typer.echo(f"{r['created']} name-link items created ({r['names']} names need a link; "
                f"the rest already have an item).")
+
+
+@people_app.command("queue")
+def people_queue() -> None:
+    """Create person checks for unconfirmed people on focus songs that are not golden
+    (design \u00a713). Run after the grader; a rerun creates nothing new."""
+    r = stages.people_queue(_app_engine())
+    typer.echo(f"{r['created']} person checks created, {r['refreshed']} refreshed, "
+               f"{r['superseded']} closed as no longer needed ({r['people']} people to check; "
+               f"{r['waiting_people']} on songs that wait only for people).")
 
 
 def _password() -> str:

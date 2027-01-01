@@ -21,7 +21,16 @@ from verimu.catalog.grade import stage as grade_stage
 from verimu.catalog.model.tables import source_record
 from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.normalize import comparison_key as make_key
-from verimu.catalog.review import auth, baseline, namelink, queue, timelog, view, viewcheck
+from verimu.catalog.review import (
+    auth,
+    baseline,
+    namelink,
+    people,
+    queue,
+    timelog,
+    view,
+    viewcheck,
+)
 from verimu.catalog.review.decisions import (
     ABSENT_FIELDS,
     ACTIONS,
@@ -156,9 +165,16 @@ def create_app(engine: Engine, session_secret: str,
             f = queue.Filters.from_query(dict(request.query_params))
             items = queue.open_items(conn, f)
             rows = []
+            person_ids = [int(it.target["entity_id"]) for it in items
+                          if (it.target or {}).get("entity_type") == "person"]
+            person_names = view.names(conn, "person", person_ids)
             for it in items:
-                rid = (it.target or {}).get("entity_id")
-                rows.append((it, song_line(conn, int(rid)) if rid else None))
+                t = it.target or {}
+                rid = t.get("entity_id")
+                if t.get("entity_type") == "person":
+                    rows.append((it, None, person_names.get(int(rid), "")))
+                else:
+                    rows.append((it, song_line(conn, int(rid)) if rid else None, None))
             checks = viewcheck.metrics(conn)
             done, total = baseline.progress(conn)
             return page(request, conn, "home.html", cur, counts=queue.open_counts(conn),
@@ -247,6 +263,13 @@ def create_app(engine: Engine, session_secret: str,
                 "album_types": namelink.ALBUM_TYPE_LABELS,
                 "query": " ".join(x for x in (t["name"], song.title, song.album) if x)}
 
+    def person_check_context(conn: Connection, item) -> dict[str, Any]:
+        pid = int(item.target["entity_id"])
+        s = people.screen(conn, pid)
+        return {"item": item, "p": s, "kind_labels_person": people.KIND_LABELS,
+                "query": " ".join(x for x in (s.name, s.roles[0][0].lower() if s.roles
+                                              else "") if x)}
+
     def baseline_context(conn: Connection, item) -> dict[str, Any]:
         rid = int(item.target["entity_id"])
         done, total = baseline.progress(conn)
@@ -281,6 +304,11 @@ def create_app(engine: Engine, session_secret: str,
                 return page(request, conn, "name_link.html", cur, timer=timer, error=None,
                             form={}, query_string=query, stream_left=left,
                             **name_link_context(conn, item))
+            if item.kind == people.KIND:
+                return page(request, conn, "person_check.html", cur, timer=timer, error=None,
+                            form={}, query_string=query, stream_left=left,
+                            return_to=request.query_params.get("return_to", ""),
+                            **person_check_context(conn, item))
             ctx = item_context(conn, item, cur)
             return page(request, conn, "item.html", cur, timer=timer, error=None, form={},
                         choices={}, query=query, stream_left=left,
@@ -344,6 +372,17 @@ def create_app(engine: Engine, session_secret: str,
                     return page(request, conn, "name_link.html", cur, 422, timer=timer,
                                 error=str(e), form=form, query_string=query,
                                 **name_link_context(conn, item))
+                return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
+            if item.kind == people.KIND:
+                try:
+                    with conn.begin():
+                        people.decide(conn, item_id, cur.id, form, timer)
+                except DecisionError as e:
+                    return page(request, conn, "person_check.html", cur, 422, timer=timer,
+                                error=str(e), form=form, query_string=query,
+                                return_to=return_to, **person_check_context(conn, item))
+                if return_to.startswith("/") and not return_to.startswith("//"):
+                    return RedirectResponse(return_to, 303)
                 return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
             try:
                 with conn.begin():
@@ -454,8 +493,21 @@ def create_app(engine: Engine, session_secret: str,
             kind = view.current_value(conn, "person", pid, "kind")
             songs = view.song_lines(conn, view.recordings_of_person(conn, pid, 100))
             return page(request, conn, "entity.html", cur, title=name, what="Person",
-                        detail=kind.value if kind else "", songs=songs, filter_key="person",
-                        entity_id=pid)
+                        detail=people.KIND_LABELS.get(kind.value, kind.value) if kind else "",
+                        songs=songs, filter_key="person", entity_id=pid,
+                        confirmed=people.is_confirmed(conn, pid))
+
+    @app.post("/people/{pid}/check")
+    def check_person(request: Request, pid: int):
+        """Check this person (design §13): the open person check, or a new one."""
+        with engine.begin() as conn:
+            cur = who(request, conn)
+            if cur is None:
+                return to_login(request)
+            if view.names(conn, "person", [pid]).get(pid) is None:
+                return page(request, conn, "message.html", cur, 404, message="No such person.")
+            item_id = people.raise_check(conn, cur.id, pid)
+        return RedirectResponse(f"/items/{item_id}?return_to=/people/{pid}", 303)
 
     @app.get("/albums/{aid}", response_class=HTMLResponse)
     def album_page(request: Request, aid: int):
