@@ -5,7 +5,9 @@ from typing import Any
 
 from sqlalchemy import Connection, Integer, and_, case, func, insert, or_, select, text
 
-from verimu.catalog.model.tables import baseline_sample, review_item
+from verimu.catalog.model.tables import baseline_sample, review_item, song_priority
+from verimu.catalog.registry.parameters import current_parameter_set
+from verimu.catalog.review import songs
 from verimu.catalog.review.fields import RECORDING_FIELDS
 
 KIND_LABELS = {
@@ -23,6 +25,7 @@ KIND_LABELS = {
     "view_check": "Upload checks",
     "name_link": "Name links",
     "person_check": "Person checks",
+    "song_review": "Song review",
 }
 """How each kind of review item is named to curators."""
 
@@ -31,9 +34,21 @@ SEGMENT_ORDER = case((review_item.c.segment == "long_tail", 0),
 WAITING = func.coalesce(review_item.c.target["waiting"].astext.cast(Integer), 0) > 0
 """A person check for someone credited on songs that wait only for people (product owner,
 2027-01-01): those come first in band 2, so the first songs become text golden soonest."""
-ORDER = (review_item.c.band, review_item.c.is_core.desc(), WAITING.desc(),
-         review_item.c.records_affected.desc(), SEGMENT_ORDER, review_item.c.created_at,
-         review_item.c.id)
+SONG = review_item.c.kind == songs.KIND
+
+
+def _target_recording():
+    return func.cast(review_item.c.target["entity_id"].astext, review_item.c.id.type)
+
+
+SCORE = (select(song_priority.c.score)
+         .where(song_priority.c.recording_id == _target_recording()).scalar_subquery())
+"""A song review's current priority score (design §13)."""
+ORDER = (review_item.c.band, SONG, review_item.c.is_core.desc(), WAITING.desc(),
+         review_item.c.records_affected.desc(), case((SONG, SCORE)).desc().nulls_last(),
+         SEGMENT_ORDER, review_item.c.created_at, review_item.c.id)
+"""Band by band. In band 1, curator-raised items come before song reviews, and song reviews
+go by score; `next_item` adds the long-tail share (P-13)."""
 
 
 @dataclass(frozen=True)
@@ -63,10 +78,6 @@ class Filters:
                                   ("field", self.field), ("decade", self.decade),
                                   ("person", self.person_id), ("album", self.album_id))
                 if v is not None}
-
-
-def _target_recording():
-    return func.cast(review_item.c.target["entity_id"].astext, review_item.c.id.type)
 
 
 def _where(f: Filters, state: str = "open") -> list[Any]:
@@ -105,7 +116,29 @@ def next_item(conn: Connection, f: Filters = Filters(), skip: list[int] | None =
                         .limit(1)).one_or_none()
     if item is not None and item.kind == "baseline":
         return _next_baseline(conn, f, conds)
+    if item is not None and item.kind == songs.KIND:
+        return _next_song(conn, f, conds)
     return item
+
+
+def _next_song(conn: Connection, f: Filters, conds: list[Any]):
+    """The next song review (design §11.1; spec FR-41): the highest current priority score,
+    with about P-13 of picks from the long tail. After every four popular songs done, at
+    20 %, the highest-scoring long-tail song comes next. Ties go to the lower recording id."""
+    done = dict(conn.execute(
+        select(review_item.c.segment, func.count())
+        .where(and_(*_where(f, "done"), SONG)).group_by(review_item.c.segment)).all())
+    _, params = current_parameter_set(conn)
+    share = float(params.get("P-13", 0.2))
+    long_tail = done.get("long_tail", 0)
+    first = ("long_tail" if songs.long_tail_next(sum(done.values()) - long_tail, long_tail,
+                                                 share) else "popular")
+    wanted = (review_item.c.segment == "long_tail") if first == "long_tail" else or_(
+        review_item.c.segment != "long_tail", review_item.c.segment.is_(None))
+    return conn.execute(
+        select(review_item).where(and_(*conds, SONG))
+        .order_by(case((wanted, 0), else_=1), SCORE.desc().nulls_last(), _target_recording(),
+                  review_item.c.id).limit(1)).one_or_none()
 
 
 def _next_baseline(conn: Connection, f: Filters, conds: list[Any]):

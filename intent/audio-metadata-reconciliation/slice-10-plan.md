@@ -1,6 +1,6 @@
 # Slice 10 plan: person check, song review and the ranked queue
 
-Proposed to the product owner, 2026-12-31. Agreed 2027-01-01, with the changes in §8, and with the mockups of both screens. 10a (person check) built 2027-01-01; 10b (song review) next.
+Proposed to the product owner, 2026-12-31. Agreed 2027-01-01, with the changes in §8, and with the mockups of both screens. 10a (person check) and 10b (song review) built 2027-01-01. Built in 10b beyond this plan: a song with an open baseline item gets no song review until that item is done (design §11.2).
 
 Covers spec FR-41 (song review and ranking), FR-43, FR-48 (bands) and FR-50, and design §11.1, §11.2 and §13. Follows the decisions of 2026-12-30: a person is confirmed once, by a decision about the person, in a list ordered by how many focus songs credit them, with the baseline citation as a starting point.
 

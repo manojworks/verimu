@@ -94,3 +94,15 @@ table.facts td { padding: .15rem 1rem .15rem 0; vertical-align: top; }
         border-bottom: 1px solid var(--line); padding: .3rem 0; }
 .cite button { font-size: .85rem; padding: .2rem .6rem; white-space: nowrap; }
 .person-check .new-name { margin: 0 0 .4rem 1.5rem; width: calc(100% - 1.5rem); }
+/* Song review (slice 10b) */
+table.labels tr.settled td, table.labels tr.settled th { color: var(--muted); background: #f7f7f7; }
+.people-list { margin: 0; padding: 0; list-style: none; }
+.people-list li { margin: .1rem 0; }
+a.state { text-decoration: none; }
+.row-status { margin-top: .2rem; }
+.row-status .meta { margin-right: .4rem; }
+.choice-box { border: 1px solid var(--line, #e4e4e4); border-radius: 4px; padding: .3rem .5rem; margin: .3rem 0; background: #fffbea; }
+.choice-box p { margin: .1rem 0 .3rem; }
+.choice-box label { display: block; }
+.why { margin: .3rem 0 .8rem; }
+table.labels td.entry .choice-box input[type=radio] { width: auto; }

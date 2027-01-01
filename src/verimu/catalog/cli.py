@@ -49,6 +49,9 @@ app.add_typer(names_app, name="names")
 people_app = typer.Typer(no_args_is_help=True,
                          help="Person checks: each person confirmed once (design \u00a713).")
 app.add_typer(people_app, name="people")
+songs_app = typer.Typer(no_args_is_help=True,
+                        help="Song review: each focus song's open attributes (design \u00a711.1).")
+app.add_typer(songs_app, name="songs")
 export_app = typer.Typer(no_args_is_help=True, help="Write catalog data to files.")
 app.add_typer(export_app, name="export")
 import_app = typer.Typer(no_args_is_help=True, help="Load catalog data from files.")
@@ -706,6 +709,17 @@ def people_queue() -> None:
     typer.echo(f"{r['created']} person checks created, {r['refreshed']} refreshed, "
                f"{r['superseded']} closed as no longer needed ({r['people']} people to check; "
                f"{r['waiting_people']} on songs that wait only for people).")
+
+
+@songs_app.command("queue")
+def songs_queue() -> None:
+    """Create song reviews for focus songs that are not golden and have an attribute to ask
+    (spec FR-41). Run after the people queue; a rerun creates nothing new."""
+    r = stages.songs_queue(_app_engine())
+    typer.echo(f"{r['created']} song reviews created, {r['refreshed']} refreshed, "
+               f"{r['superseded']} closed as no longer needed ({r['songs']} songs to review: "
+               f"{r['popular']} popular, {r['long_tail']} long-tail; {r['in_baseline']} wait "
+               f"for their baseline record; {r['left_out']} left out, only unknowns remain).")
 
 
 def _password() -> str:

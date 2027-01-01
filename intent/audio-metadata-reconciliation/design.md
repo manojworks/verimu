@@ -497,7 +497,7 @@ All open items sit in `review_item` with a band (FR-48) assigned when the item i
 
 | Band | Contents |
 |---|---|
-| 1 | Song review (spec FR-41): one item per focus song that is not golden, covering all its open text attributes, conflicts included (product owner, 2026-12-23) |
+| 1 | Song review (spec FR-41; slice 10b, §11.2): one item per focus song that is not golden, covering all its open text attributes, conflicts included (product owner, 2026-12-23). Curator-raised core items come first |
 | 2 | People: person checks (slice 10a, below) and person merges, including group member links |
 | 3 | Baseline sample (FR-60) |
 | 4 | Audit samples |
@@ -563,6 +563,15 @@ The new entity's identity row and its name field values are written with the sam
 - Every song that credits the person, in the focus set or not, is regraded in the same transaction. The screen says how many songs become text golden on save.
 - **Check this person** on the person page opens the open check, or a curator-raised one, for any unconfirmed person.
 - The single name is checked, in its own script. A second-script name waits for M2 (product owner).
+
+**Song review (slice 10b; spec FR-41; product owner, 2026-12-23, 2026-12-30 and 2027-01-01; `slice-10-plan.md`).** One item per focus song that is not golden and has an attribute to ask. Items are kind `song_review`, band 1. `verimu catalog songs queue` creates them nightly, after the people queue. It refreshes what open items ask (`target.asks`) and their segment, and closes, as *superseded*, items whose song became golden, left the focus set or has nothing to ask. A rerun writes nothing.
+- **What is asked.** An attribute that is not settled, unless a curator already decided it (verified, absent or unknown): it is not asked again. Title and lyrics have a form per script: the attribute is asked while a form has a value no curator decided, or while no form is decided. So a song whose only open attributes the curator marked unknown gets no item; the home page counts such songs.
+- **Not while in the baseline.** A song with an open baseline item gets no song review. Its baseline answers come first and are applied to the catalog (slice 16), so nothing is asked twice.
+- **The screen** is laid out like the baseline screen, but works on catalog values: every answer is a curator decision and takes effect on save. It shows why the song is not golden, each attribute's value with its status and sources, and each credited person's state (*confirmed*, or *to check →*, which opens that person's check and comes back). Settled attributes and curator unknowns are shown greyed and not asked.
+- **Answers.** *Confirm* is *accept*: the current value becomes verified and keeps its source links. *Correct* is *enter*. *Absent* is as on the item screen (not the title). *Unknown* needs no evidence and applies to every form no curator decided. Title: *Correct* takes either script or both; a form typed unchanged is confirmed. Lyrics: each script with text gets its own row when both have one; *Wrong* needs the problem, which is kept with the decision's justification; with no right text pasted, the text becomes unknown (action *reject*), and pasted text is stored in the field of its script.
+- **Credits and the film** are resolved to catalog entries: a name with the key of someone already credited is that person; else one exact match or one entry with the same key; else the curator chooses from the candidates or creates a new person or album with the decision. No typed names are left to link later.
+- **Every asked row needs an answer.** One decision per row, with the shared evidence or the row's own; nothing is written if any row is refused. The logged time is split evenly over the decisions (AC-12). The song is regraded once, at the end, in the same transaction (§13).
+- **Order** (§11.1): by the song's current `song_priority` score, highest first; after every four popular songs done (P-13 = 20 %), the highest-scoring long-tail song; ties to the lower recording id. The home page's list shows band 1 by score.
 
 **Batch actions** (NFR-05). Only "apply this alias decision to all N credits" is offered. It writes one decision per affected value, with the time spread across them.
 

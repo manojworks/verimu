@@ -7,7 +7,7 @@ are frozen (FR-60).</p>
 <section class="bands">
   <h2>Open review items</h2>
   <table class="counts">
-    <tr>{% for b, label in [(1, 'Core conflicts'), (2, 'People'), (3, 'Baseline'),
+    <tr>{% for b, label in [(1, 'Songs'), (2, 'People'), (3, 'Baseline'),
                             (4, 'Audit'), (5, 'Other')] %}
       <td><a href="/?band={{ b }}"><b>{{ counts.get(b, 0) }}</b><br>Band {{ b }}: {{ label }}</a></td>
     {% endfor %}</tr>
@@ -21,6 +21,9 @@ are frozen (FR-60).</p>
   <p class="hint">Next and Skip stay with the kind of item you are working on.</p>
   {% if baseline_total %}<p class="progress">Baseline records:
     <b>{{ baseline_done }} of {{ baseline_total }} done</b>.</p>{% endif %}
+  {% if songs_left_out %}<p class="hint" id="songs-left-out">{{ '{:,}'.format(songs_left_out) }} focus
+    song{{ '' if songs_left_out == 1 else 's' }} not in song review: only attributes a curator marked
+    unknown remain. <i>Flag or correct</i> on a song's page reopens one.</p>{% endif %}
   {% endif %}
   {% if request.query_params.get('empty') and filters.kind %}
   <div class="notice"><b>No more {{ kind_labels.get(filters.kind, filters.kind) | lower }}
@@ -77,7 +80,7 @@ are frozen (FR-60).</p>
         {{ 'selected' if filters.field == name }}>{{ spec.label }}</option>{% endfor %}
     </select></label>
     <label>Kind <select name="kind"><option value="">any</option>
-      {% for k in ['curator_raised', 'person_check', 'view_check', 'name_link', 'conflict',
+      {% for k in ['curator_raised', 'song_review', 'person_check', 'view_check', 'name_link', 'conflict',
                    'single_source', 'lyrics_check', 'baseline', 'audit', 'person_merge',
                    'record_merge'] %}
         <option {{ 'selected' if filters.kind == k }}>{{ k }}</option>{% endfor %}
@@ -95,7 +98,7 @@ are frozen (FR-60).</p>
     <tr><th>Band</th><th>Kind</th><th>Field</th><th>Song or person</th><th>Opened</th></tr>
     {% for it, s, person in rows %}
     <tr><td>{{ it.band }}</td><td>{{ it.kind }}</td>
-      <td>{{ fields[it.target.field].label if it.target.field in fields else ('Upload count' if it.kind == 'view_check' else ('Name' if it.kind == 'person_check' else it.target.field or '')) }}</td>
+      <td>{{ fields[it.target.field].label if it.target.field in fields else ('Upload count' if it.kind == 'view_check' else ('Name' if it.kind == 'person_check' else (((it.target.asks or []) | length) ~ ' to ask' if it.kind == 'song_review' else it.target.field or ''))) }}</td>
       <td><a href="/items/{{ it.id }}{{ '?' + query if query }}">{% if person is not none %}{{ person }}
         <span class="meta">{{ it.records_affected }} focus song{{ '' if it.records_affected == 1 else 's' }}</span>{% else %}{{ s.title if s else '' }}
         <span class="deva">{{ s.title_devanagari if s else '' }}</span>{% endif %}</a></td>

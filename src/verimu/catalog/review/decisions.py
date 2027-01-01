@@ -120,22 +120,33 @@ def _insert_value(conn: Connection, *, entity_type: str, entity_id: int, fld: st
     return value_id
 
 
-def record_decision(conn: Connection, item_id: int, curator_id: int, action: str,
-                    evidence: Evidence, timer_id: int | None = None) -> int:
-    """The `decision` row, with the time logged on the item's timer (AC-12)."""
-    seconds, capped = 0, False
+def timed(conn: Connection, curator_id: int, timer_id: int | None) -> tuple[int, bool]:
+    """(seconds, capped) logged on the item's timer so far (AC-12); (0, False) without one."""
     if timer_id is not None:
-        timed = timelog.beat(conn, timer_id, curator_id)
-        if timed is not None:
-            seconds, capped = timed
+        result = timelog.beat(conn, timer_id, curator_id)
+        if result is not None:
+            return result
+    return 0, False
+
+
+def insert_decision(conn: Connection, item_id: int, curator_id: int, action: str,
+                    evidence: Evidence, seconds: int, capped: bool) -> int:
+    """One `decision` row."""
     _, params = current_parameter_set(conn)
-    decision_id = conn.execute(insert(decision).values(
+    return conn.execute(insert(decision).values(
         review_item_id=item_id, curator_id=curator_id, action=action,
         evidence_kind=evidence.kind, citation=evidence.citation.strip() or None,
         citation_url=evidence.citation_url.strip() or None,
         justification=evidence.justification.strip() or None, seconds_spent=seconds,
         seconds_capped=capped, single_reviewer=not params.get("second_review_enabled", False),
     ).returning(decision.c.id)).scalar_one()
+
+
+def record_decision(conn: Connection, item_id: int, curator_id: int, action: str,
+                    evidence: Evidence, timer_id: int | None = None) -> int:
+    """The `decision` row, with the time logged on the item's timer (AC-12)."""
+    seconds, capped = timed(conn, curator_id, timer_id)
+    decision_id = insert_decision(conn, item_id, curator_id, action, evidence, seconds, capped)
     if timer_id is not None:
         timelog.attach(conn, timer_id, decision_id)
     return decision_id

@@ -27,6 +27,7 @@ from verimu.catalog.review import (
     namelink,
     people,
     queue,
+    songs,
     timelog,
     view,
     viewcheck,
@@ -183,6 +184,7 @@ def create_app(engine: Engine, session_secret: str,
                         view_checks=checks if checks.checked or checks.open else None,
                         rows=rows, filters=f, query=urlencode(f.as_query()),
                         grades=grade_stage.summary(conn),
+                        songs_left_out=songs.left_out_count(conn),
                         frozen=view.frozen_exists(conn),
                         recordings=view.count_recordings(conn))
 
@@ -270,6 +272,12 @@ def create_app(engine: Engine, session_secret: str,
                 "query": " ".join(x for x in (s.name, s.roles[0][0].lower() if s.roles
                                               else "") if x)}
 
+    def song_review_context(conn: Connection, item) -> dict[str, Any]:
+        rid = int(item.target["entity_id"])
+        s = songs.screen(conn, rid)
+        return {"item": item, "rid": rid, "s": s, "song": s.song,
+                "lyrics_problems": baseline.LYRICS_PROBLEMS, "script_labels": songs.SCRIPT_LABELS}
+
     def baseline_context(conn: Connection, item) -> dict[str, Any]:
         rid = int(item.target["entity_id"])
         done, total = baseline.progress(conn)
@@ -309,6 +317,10 @@ def create_app(engine: Engine, session_secret: str,
                             form={}, query_string=query, stream_left=left,
                             return_to=request.query_params.get("return_to", ""),
                             **person_check_context(conn, item))
+            if item.kind == songs.KIND:
+                return page(request, conn, "song_review.html", cur, timer=timer, error=None,
+                            form={}, choices={}, query_string=query, stream_left=left,
+                            **song_review_context(conn, item))
             ctx = item_context(conn, item, cur)
             return page(request, conn, "item.html", cur, timer=timer, error=None, form={},
                         choices={}, query=query, stream_left=left,
@@ -384,6 +396,19 @@ def create_app(engine: Engine, session_secret: str,
                 if return_to.startswith("/") and not return_to.startswith("//"):
                     return RedirectResponse(return_to, 303)
                 return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
+            if item.kind == songs.KIND:
+                try:
+                    with conn.begin():
+                        songs.decide(conn, item_id, cur.id, form, timer)
+                except songs.NeedsChoice as e:
+                    return page(request, conn, "song_review.html", cur, 422, timer=timer,
+                                error=str(e), form=form, choices=e.choices, query_string=query,
+                                **song_review_context(conn, item))
+                except DecisionError as e:
+                    return page(request, conn, "song_review.html", cur, 422, timer=timer,
+                                error=str(e), form=form, choices={}, query_string=query,
+                                **song_review_context(conn, item))
+                return RedirectResponse("/next" + (f"?{query}" if query else ""), 303)
             try:
                 with conn.begin():
                     action = form.get("action", "")
@@ -439,6 +464,8 @@ def create_app(engine: Engine, session_secret: str,
                              view.checks_of(conn, v.id) if v else []))
             open_items = {(it.target or {}).get("field"): it
                           for it in queue.items_for_recording(conn, rid)}
+            review = next((it for it in queue.items_for_recording(conn, rid)
+                           if it.kind == songs.KIND), None)
             album_value = values.get("album")
             people = {}
             for name in view.CREDIT_FIELDS:
@@ -449,6 +476,7 @@ def create_app(engine: Engine, session_secret: str,
             return page(request, conn, "song.html", cur, rid=rid, song=song_line(conn, rid),
                         rows=rows, open_items=open_items, people=people,
                         person_names=person_names, not_a_song=rid in view.not_songs(conn, [rid]),
+                        review=review,
                         grade=grade_stage.song_grade(conn, rid),
                         attribute_labels=ATTRIBUTE_LABELS, cause_labels=CAUSE_LABELS,
                         role_labels=ROLE_LABELS,

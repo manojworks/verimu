@@ -24,6 +24,8 @@
   </ul></details>
 {% endif %}
 </section>
+{% if review %}<p id="song-review"><a class="button" href="/items/{{ review.id }}?kind=song_review">Review this song</a>
+  <span class="meta">its open attributes, on one screen</span></p>{% endif %}
 {% if not_a_song %}<p class="error" id="not-a-song">A curator decided this record is not a song. It is left out of
   the focus set, grading and the export. To restore it, use <i>Flag or correct</i> on “Is it a song?”.</p>{% endif %}
 <table class="list song">

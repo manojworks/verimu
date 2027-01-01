@@ -53,6 +53,19 @@
     f.querySelector("textarea[name=justification]").value = b.dataset.justification || "";
   }));
 
+  // Song review: typing a value in a row with no answer yet chooses Correct.
+  const songForm = document.getElementById("song-form");
+  if (songForm) {
+    songForm.addEventListener("input", (e) => {
+      const cell = e.target.closest("td.entry");
+      if (!cell || e.target.classList.contains("own-citation")) return;
+      const row = cell.closest("tr");
+      if (row.querySelector("input[type=radio][name^=action_]:checked")) return;
+      const correct = row.querySelector("input[type=radio][name^=action_][value=correct]");
+      if (correct) correct.checked = true;
+    });
+  }
+
   // Show the value fields only for "enter" (or a new person or album on a name link).
   const form = document.getElementById("decide-form");
   if (form) {

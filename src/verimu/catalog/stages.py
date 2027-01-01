@@ -46,7 +46,7 @@ from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.publish import sync as publish_sync
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
-from verimu.catalog.review import label_apply, namelink, people, view
+from verimu.catalog.review import label_apply, namelink, people, songs, view
 from verimu.catalog.review.view import current_value, names
 from verimu.catalog.seed import seed as seed_module
 from verimu.catalog.seed.mapping import Mapping
@@ -839,6 +839,35 @@ def people_queue(catalog: Engine) -> dict[str, Any]:
         with catalog.begin() as conn:
             p = people.plan_items(conn, people.needs(conn))
             people.write_items(conn, p, run.id)
+            report.update(created=len(p.new), refreshed=len(p.refresh),
+                          superseded=len(p.superseded))
+        run.report.update(report)
+    return run.report
+
+
+def songs_queue(catalog: Engine) -> dict[str, Any]:
+    """Song reviews (design §11.1, §11.2; spec FR-41; slice 10b): one band-1 item per focus
+    song that is not golden and has an attribute to ask (FR-06). Run after the people queue.
+    It refreshes what open items ask and closes, as superseded, those no longer needed.
+    Records a run only when it writes something (rule 10). Counts are split popular and
+    long-tail (rule 9)."""
+    with catalog.connect() as conn:
+        found = songs.find(conn)
+        p = songs.plan_items(conn, found.needs)
+    by_segment: dict[str, int] = {}
+    for n in found.needs.values():
+        by_segment[n.segment or "none"] = by_segment.get(n.segment or "none", 0) + 1
+    report: dict[str, Any] = {
+        "songs": len(found.needs), "popular": by_segment.get("popular", 0),
+        "long_tail": by_segment.get("long_tail", 0), "left_out": found.left_out,
+        "in_baseline": found.in_baseline, "created": len(p.new), "refreshed": len(p.refresh),
+        "superseded": len(p.superseded)}
+    if p.empty:
+        return report
+    with pipeline_run(catalog, "songs_queue") as run:
+        with catalog.begin() as conn:
+            p = songs.plan_items(conn, songs.find(conn).needs)
+            songs.write_items(conn, p, run.id)
             report.update(created=len(p.new), refreshed=len(p.refresh),
                           superseded=len(p.superseded))
         run.report.update(report)

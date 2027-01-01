@@ -1,7 +1,7 @@
 # Nightly: apply the curator's baseline answers to the catalog (spec FR-60, design §11.2),
 # grade every song (design §13), publish the reviewed songs for the music player
-# (intent/music-player/plan.md §5.3), then the name-link queue (design §11.7) and the person
-# checks (design §13). Install to /etc/systemd/system/. The apply writes catalog values with
+# (intent/music-player/plan.md §5.3), then the name-link queue (design §11.7), the person
+# checks (design §13) and the song reviews (design §11.1). Install to /etc/systemd/system/. The apply writes catalog values with
 # the curator's own baseline decisions; the grader writes grades and scores; the publish
 # writes only the published schema; the queues add and close review items.
 [Unit]
@@ -24,6 +24,8 @@ ExecStart=/opt/verimu/.venv/bin/verimu catalog publish
 ExecStart=/opt/verimu/.venv/bin/verimu catalog names queue
 # Then person checks for unconfirmed people on focus songs, from the new grades (slice 10a).
 ExecStart=/opt/verimu/.venv/bin/verimu catalog people queue
+# Then song reviews for focus songs with attributes to ask, from the new grades (slice 10b).
+ExecStart=/opt/verimu/.venv/bin/verimu catalog songs queue
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

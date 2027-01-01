@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% from "_categories.html" import category_boxes %}
+{% block title %}Song review · {{ song.title or song.title_devanagari }}{% endblock %}
+{% macro status_chip(x) -%}
+  {%- if x.status == 'unknown' %}<span class="state todo">unknown</span>
+  {%- elif not x.present %}<span class="state miss">missing</span>
+  {%- elif x.absent %}<span class="state ok">absent</span>
+  {%- elif x.status == 'verified' %}<span class="state ok">verified</span>
+  {%- elif x.status == 'disputed' %}<span class="state miss">disputed</span>
+  {%- else %}<span class="state open">{{ 'unchecked' if x.status in ('proposed', 'single_source', 'agreed', 'unchecked') else x.status | replace('_', ' ') }}</span>{% endif -%}
+{%- endmacro %}
+{% macro shown_cell(row) %}
+  {% for x in row.shown %}
+    {% if row.kind == 'lyrics' %}
+      {% if x.present and not x.absent and x.text %}
+        {% set lines = x.text.splitlines() | select | list %}
+        <span class="meta">{{ x.label }} · {{ lines | length }} line{{ '' if lines | length == 1 else 's' }}</span>
+        <details><summary>{{ lines[:2] | join(' / ') }}</summary>
+          <pre class="lyrics{{ ' deva' if x.field == 'lyrics_devanagari' }}">{{ x.text }}</pre></details>
+      {% elif not x.present %}<span class="meta">{{ x.label }}: {{ 'unknown' if x.status == 'unknown' else 'none in the catalog' }}</span><br>
+      {% else %}<span class="meta">{{ x.label }}:</span> {{ 'absent' if x.absent else '—' }}<br>{% endif %}
+    {% elif row.kind == 'title' %}
+      <span class="{{ 'deva' if x.field == 'title_devanagari' }}">{{ x.text or '—' }}</span>
+      <span class="meta">{{ x.label }}</span><br>
+    {% elif row.kind == 'names' and row.people %}
+      <ul class="people-list">{% for p in row.people %}<li><a href="/people/{{ p.person_id }}" target="_blank" rel="noopener">{{ p.name }}</a>
+        {% if p.confirmed %}<span class="state ok">confirmed</span>
+        {% elif p.check_id %}<a class="state todo" href="/items/{{ p.check_id }}?return_to=/items/{{ item.id }}">to check →</a>
+        {% else %}<span class="state todo">not confirmed</span>{% endif %}</li>{% endfor %}</ul>
+    {% elif row.kind == 'album' and x.present and not x.absent %}
+      <a href="/albums/{{ x.value.album_id }}" target="_blank" rel="noopener">{{ x.text }}</a>
+    {% else %}
+      {{ 'Absent' if x.absent else (x.text or '—') }}
+    {% endif %}
+  {% endfor %}
+  {% for y in row.shown if y.present or y.status or row.state == 'ask' %}
+    {% if loop.first %}<div class="row-status">{% endif %}
+    {{ status_chip(y) }}{% if row.shown | length > 1 %} <span class="meta">{{ y.label }}</span>{% endif %}
+    {% if y.by %}<span class="meta">{{ y.by }}</span>{% elif y.sources %}<span class="meta">{{ y.sources | join(' · ') }}</span>{% endif %}
+    {% if loop.last %}</div>{% endif %}
+  {% endfor %}
+{% endmacro %}
+{% macro answer_row(row) %}
+  {% set k = row.key %}
+  {% set chosen = form.get('action_' + k, '') %}
+  {% set lyr = row.kind == 'lyrics' %}
+  <tr class="label-row" id="row-{{ k }}">
+    <th scope="row">{{ row.label }}</th>
+    <td class="source">{{ shown_cell(row) }}</td>
+    <td class="choice">
+      {% for a, label in [('confirm', 'Right' if lyr else 'Confirm'),
+                          ('correct', ('Wrong' if row.present_fields else 'Enter') if lyr else 'Correct'),
+                          ('absent', 'Absent'), ('unknown', 'Unknown')] %}
+      {% if (a != 'absent' or row.can_absent) and (a != 'confirm' or row.can_confirm) %}
+      <label><input type="radio" name="action_{{ k }}" value="{{ a }}" {{ 'checked' if chosen == a }}> {{ label }}</label>
+      {% endif %}
+      {% endfor %}
+    </td>
+    <td class="entry">
+      {% if row.kind == 'title' %}
+        {% for f in ['title_roman', 'title_devanagari'] %}
+        <input name="value_{{ f }}" class="{{ 'deva' if f == 'title_devanagari' }}" aria-label="Title ({{ script_labels[f] }})"
+          placeholder="Title in {{ script_labels[f] }} letters" value="{{ form.get('value_' + f, row.prefill(f)) }}">
+        {% endfor %}
+      {% elif row.kind == 'year' %}
+        <input name="value_{{ k }}" inputmode="numeric" aria-label="Release year: your value"
+          value="{{ form.get('value_' + k, row.prefill('release_year')) }}">
+      {% elif row.kind == 'album' %}
+        <input name="value_{{ k }}" aria-label="Film / album: your value" placeholder="Film or album name"
+          value="{{ form.get('value_' + k, row.names | join('')) }}">
+        {% if choices.get(k) %}{% set c = choices[k].album %}
+        <div class="choice-box"><p>Which film or album is “{{ c.name }}”?</p>
+          {% for h in c.candidates %}<label><input type="radio" name="choice_{{ k }}" value="{{ h.entity_id }}"> {{ h.text }}
+            <a href="/albums/{{ h.entity_id }}" target="_blank" rel="noopener">(album {{ h.entity_id }})</a></label>{% endfor %}
+          <label><input type="radio" name="choice_{{ k }}" value="new"> Not in the catalog: a new one, type
+            <select name="album_type_{{ k }}">{% for t in album_types %}<option>{{ t }}</option>{% endfor %}</select></label>
+        </div>{% endif %}
+      {% elif row.kind == 'names' %}
+        <textarea name="value_{{ k }}" rows="2" placeholder="One name per line"
+          aria-label="{{ row.label }}: your value">{{ form.get('value_' + k, row.names | join('\n')) }}</textarea>
+        {% for i, p in (choices.get(k, {}).get('people') or {}).items() %}
+        <div class="choice-box"><p>Who is “{{ p.name }}”?
+          {% if not p.candidates %}<span class="meta">No one in the catalog has a similar name.</span>{% endif %}</p>
+          {% for h in p.candidates %}<label><input type="radio" name="choice_{{ k }}_{{ i }}" value="{{ h.entity_id }}"> {{ h.text }}
+            <a href="/people/{{ h.entity_id }}" target="_blank" rel="noopener">(person {{ h.entity_id }})</a></label>{% endfor %}
+          <label><input type="radio" name="choice_{{ k }}_{{ i }}" value="new"> Not in the catalog: a new person, kind
+            <select name="kind_{{ k }}_{{ i }}">{% for pk in person_kinds %}<option>{{ pk }}</option>{% endfor %}</select></label>
+        </div>
+        {% endfor %}
+      {% elif row.kind == 'tags' %}
+        {{ category_boxes('tag_' ~ k ~ '_', row.names, form, form | length > 0) }}
+        <input name="value_{{ k }}" aria-label="Categories: a category not on the list"
+          placeholder="A category not on the list (separate several with commas)" value="{{ form.get('value_' + k, '') }}">
+      {% elif lyr %}
+        {% if row.present_fields %}
+        <select name="problem_{{ k }}" aria-label="{{ row.label }}: what is wrong">
+          <option value="">What is wrong? (for Wrong)</option>
+          {% for pk, label in lyrics_problems.items() %}
+          <option value="{{ pk }}" {{ 'selected' if form.get('problem_' + k) == pk }}>{{ label }}</option>
+          {% endfor %}
+        </select>{% endif %}
+        <textarea name="value_{{ k }}" rows="2" aria-label="{{ row.label }}: the right text"
+          placeholder="{{ 'The right lyrics (optional)' if row.present_fields else 'Paste the lyrics' }}">{{ form.get('value_' + k, '') }}</textarea>
+      {% endif %}
+      <input name="citation_{{ k }}" class="own-citation"
+        aria-label="{{ row.label }}: {{ 'your judgement' if row.kind == 'tags' else 'own citation' }}"
+        placeholder="{{ 'Your judgement: why (optional; replaces the shared evidence)' if row.kind == 'tags' else 'Own citation (optional)' }}"
+        value="{{ form.get('citation_' + k, '') }}">
+    </td>
+  </tr>
+{% endmacro %}
+{% macro settled_row(row) %}
+  <tr class="label-row settled" id="row-{{ row.key }}">
+    <th scope="row">{{ row.label }}</th>
+    <td class="source">{{ shown_cell(row) }}</td>
+    <td class="choice"></td>
+    <td class="entry"><span class="meta">{{ 'Settled' if row.state == 'settled' else 'Marked unknown by a curator' }}: not asked again</span></td>
+  </tr>
+{% endmacro %}
+{% block body %}
+<section class="item-head">
+  {% if stream_left is defined %}<p class="stream">Working on
+    <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ '{:,}'.format(stream_left) }} left ·
+    <a href="/">switch</a></p>{% endif %}
+  <p class="meta">Item {{ item.id }} · band {{ item.band }} · song review
+    {%- if s.segment %} · {{ s.segment | replace('_', '-') }}{% endif %}
+    {%- if s.decade %} · {{ s.decade }}{% endif %}
+    {%- if s.score is not none %} · priority score {{ '%.2f' | format(s.score) }}{% endif %}</p>
+  <div class="anchor-box">
+    <h1><a href="/songs/{{ rid }}" target="_blank" rel="noopener">{{ song.title or '(no Roman title)' }}</a>
+      {% set google_q = (song.title or song.title_devanagari) ~ (' ' ~ song.album if song.album else '') %}
+      {% if song.title or song.title_devanagari %}<a class="button search-title" id="google-search" target="_blank" rel="noopener"
+        href="https://www.google.com/search?q={{ google_q | urlencode | replace('%20', '+') }}">Google</a>{% endif %}
+      <span class="deva">{{ song.title_devanagari }}</span></h1>
+    <p><b>{{ song.album }}</b>{% if song.year %} · {{ song.year }}{% endif %}</p>
+    {% if s.first_line %}<p class="first-line">“{{ s.first_line }}”</p>{% endif %}
+  </div>
+  {% if s.why %}<p class="why"><b>Not golden because:</b> {{ s.why }}.</p>{% endif %}
+  <h2>Check each open attribute: confirm it, correct it, mark it absent (the song has none), or mark it unknown.</h2>
+  <p class="hint"><b>Your answers change the catalog when you save</b>, as your decisions. Settled
+    attributes are shown greyed and are not asked again. Title and lyrics: one right script is enough.</p>
+</section>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if item.state != 'open' %}
+  <p class="hint">This item is {{ item.state }}.</p>
+{% else %}
+<form method="post" action="/items/{{ item.id }}/decide" id="song-form">
+  <input type="hidden" name="timer_id" value="{{ timer or '' }}" id="timer-id">
+  <input type="hidden" name="query" value="{{ query_string }}">
+  <table class="labels">
+    <tr><th>Attribute</th><th>In the catalog</th><th>Your answer</th><th>Your value, if corrected</th></tr>
+    {% for row in s.rows %}{% if row.state == 'ask' %}{{ answer_row(row) }}{% else %}{{ settled_row(row) }}{% endif %}{% endfor %}
+  </table>
+  <p class="hint">Credits and the film are matched to the catalog when you save. If a corrected name matches no one, or more than one,
+    the screen asks which person or film you mean, or offers to add a new one. <i>To check →</i> opens that person's check and comes
+    back here; answers not yet saved on this page are lost, so check people first.</p>
+  <fieldset class="evidence"><legend>Evidence for every confirmed, corrected or absent attribute</legend>
+    <label><input type="radio" name="evidence_kind" value="citation"
+      {{ 'checked' if form.get('evidence_kind', 'citation') == 'citation' }}> Citation</label>
+    <label><input type="radio" name="evidence_kind" value="assertion"
+      {{ 'checked' if form.get('evidence_kind') == 'assertion' }}> Curator assertion</label>
+    <label>Same citation for all attributes <input name="citation" value="{{ form.get('citation', '') }}"
+      placeholder="e.g. film credits, HFGK vol. 4, an LP sleeve"></label>
+    <label>Link (optional) <input name="citation_url" value="{{ form.get('citation_url', '') }}"></label>
+    <label>How do you know? <span class="meta">(your sources, for a curator assertion)</span>
+      <textarea name="justification" rows="2">{{ form.get('justification', '') }}</textarea></label>
+    <p class="hint">An attribute's own citation replaces the shared one. <i>Unknown</i> needs no evidence.
+      Every open attribute needs an answer; <i>Skip</i> leaves the whole song for later.</p>
+  </fieldset>
+  <p><button class="primary">Save all</button>
+     <a href="/next?skip={{ item.id }}{{ '&' + query_string if query_string }}" data-key="n">Skip (n)</a></p>
+</form>
+{% endif %}
+{% endblock %}

@@ -181,6 +181,17 @@ A confirmed person counts on every song that credits them; those songs are regra
 A person the curator could not tell is not asked again by the nightly queue; the person page's
 *Check this person* opens a new check.
 
+**Song reviews (slice 10b, design §11.2).** No migration. After the pull:
+
+| Step | Command | Check |
+|---|---|---|
+| Queue | `vc songs queue` | song reviews created, popular and long-tail; songs waiting for their baseline record and songs left out (only unknowns) counted; a rerun creates 0 and closes 0 |
+| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs baseline apply, grade, publish, names queue, people queue, songs queue |
+| Curator app (sudo) | `sudo systemctl restart verimu-curator` | the home page lists *Song review* (band 1: Songs) with a Start button; a song page with an open review shows *Review this song* |
+
+The general *Next item* now starts with song review (band 1). Use the Start buttons to work on
+people or the baseline.
+
 **Baseline answers applied (slice 16, spec FR-60, design §11.2).** No migration. After the pull:
 
 | Step | Command | Check |
