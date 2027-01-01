@@ -46,7 +46,7 @@ from verimu.catalog.popularity import focus, lists, lists_trial, trial
 from verimu.catalog.publish import sync as publish_sync
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.registry.sources import RegistryError, get_source
-from verimu.catalog.review import namelink, view
+from verimu.catalog.review import label_apply, namelink, view
 from verimu.catalog.review.view import current_value, names
 from verimu.catalog.seed import seed as seed_module
 from verimu.catalog.seed.mapping import Mapping
@@ -838,5 +838,24 @@ def grade(catalog: Engine) -> dict[str, Any]:
     with pipeline_run(catalog, "grade") as run:
         with catalog.begin() as conn:
             grade_stage.write(conn, changes, run_id=run.id)
+        run.report.update(report)
+    return run.report
+
+
+def baseline_apply(catalog: Engine, vocabulary: category_list.Vocabulary) -> dict[str, Any]:
+    """Apply the baseline labels to the catalog (spec FR-60 "Label reuse", design §11.2;
+    slice 16; product owner, 2026-12-31). Each answer becomes a catalog value decided by the
+    curator's own baseline decision; no new decision, no curator time. The songs touched are
+    regraded in the same transaction. Records a run only when it writes (rule 10)."""
+    with catalog.connect() as conn:
+        report = label_apply.plan(conn, vocabulary).report()
+    if not report["applied"]:
+        return report
+    with pipeline_run(catalog, "baseline_apply") as run:
+        with catalog.begin() as conn:  # planned again inside the transaction that writes
+            p = label_apply.plan(conn, vocabulary)
+            touched = label_apply.write(conn, p)
+            grade_stage.write(conn, grade_stage.plan(conn, touched), run_id=run.id)
+            report = {**p.report(), "regraded": len(touched)}
         run.report.update(report)
     return run.report

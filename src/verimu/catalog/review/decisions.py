@@ -106,11 +106,12 @@ def _script(text: str) -> str | None:
 
 def _insert_value(conn: Connection, *, entity_type: str, entity_id: int, fld: str, value: Any,
                   status: str, decision_id: int, supersedes: int | None,
-                  script: str | None = None, keyed: bool = False) -> int:
+                  script: str | None = None, keyed: bool = False, method: str = METHOD,
+                  method_version: str = METHOD_VERSION) -> int:
     value_id = conn.execute(insert(field_value).values(
         entity_type=entity_type, entity_id=entity_id, field=fld, value=value, script=script,
-        status=status, confidence=1 if status == "verified" else None, method=METHOD,
-        method_version=METHOD_VERSION, decision_id=decision_id, supersedes_id=supersedes,
+        status=status, confidence=1 if status == "verified" else None, method=method,
+        method_version=method_version, decision_id=decision_id, supersedes_id=supersedes,
     ).returning(field_value.c.id)).scalar_one()
     if keyed and isinstance(value, str) and make_key(value):
         conn.execute(insert(comparison_key).values(field_value_id=value_id,

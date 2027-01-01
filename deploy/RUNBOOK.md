@@ -169,6 +169,20 @@ The `published` schema holds the reviewed songs (`intent/music-player/plan.md` �
 
 Run `vc grade` by hand after a stage that changes values (seed, categories, focus grow).
 
+**Baseline answers applied (slice 16, spec FR-60, design §11.2).** No migration. After the pull:
+
+| Step | Command | Check |
+|---|---|---|
+| First apply | `vc baseline apply` | answers applied by attribute, with verified and unknown counts; the rest listed as not applied (names waiting for a name link, and so on); the songs touched are regraded |
+| Rerun | `vc baseline apply` | 0 applied, and no run recorded |
+| Publish | `vc publish` | "Nothing changed": the player already shows the labels |
+| Nightly (once, sudo) | `sudo cp /opt/verimu/deploy/systemd/verimu-publish.service /etc/systemd/system/ && sudo systemctl daemon-reload` | the unit now runs baseline apply, grade, publish, names queue |
+| Curator app (sudo) | `sudo systemctl restart verimu-curator` | a baseline song's page shows its answers as *verified*, with the curator's citation |
+
+An answer is applied once. An attribute with a name still waiting for a link is applied on the
+first night after the link is decided. An attribute that already has a curator decision is
+never overwritten; the command lists it.
+
 **Name links (slice 15, design §11.7).** After `vc db upgrade` (migration 0013):
 
 | Step | Command | Check |

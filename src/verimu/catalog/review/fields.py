@@ -59,6 +59,10 @@ def absent_text(fld: str) -> str:
     return f"this song has no {ABSENT_NAMES.get(fld, fld.replace('_', ' '))}"
 
 
+LABEL_METHOD = "baseline_apply"
+"""The method of a catalog value applied from a baseline label (spec FR-60; slice 16). Its
+decision is the label's own; the publish reads such a value as the label (design §11.2)."""
+
 ALBUM_TYPES = ("film_soundtrack", "non_film_album", "single")
 PERSON_KINDS = ("individual", "group")
 ORDER_STATUSES = ("credited", "unspecified")

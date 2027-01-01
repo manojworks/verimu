@@ -15,6 +15,7 @@ from verimu.catalog.history.snapshots import SnapshotError, frozen_snapshots
 from verimu.catalog.normalize import categories as category_list
 from verimu.catalog.popularity import collect
 from verimu.catalog.registry import parameters, sources
+from verimu.catalog.review import label_apply
 from verimu.catalog.seed.mapping import MappingError, load_mapping
 from verimu.catalog.seed.seed import SeedError
 
@@ -464,6 +465,31 @@ def baseline_draw(
                f"version {r['focus_version']}.")
     for segment, per in r["per_segment_decade"].items():
         typer.echo(f"  {segment}: " + ", ".join(f"{k} {v}" for k, v in per.items()))
+
+
+@baseline_app.command("apply")
+def baseline_apply(
+    path: Annotated[Path, typer.Option(help="The category list.")] = category_list.DEFAULT_PATH,
+) -> None:
+    """Apply the curator's baseline answers to the catalog (spec FR-60, design §11.2). Runs
+    nightly before the grader; a rerun writes nothing new."""
+    try:
+        vocabulary = category_list.load(path)
+    except (OSError, category_list.VocabularyError) as e:
+        _fail(str(e))
+    r = stages.baseline_apply(_app_engine(), vocabulary)
+    typer.echo(f"{r['applied']} answers applied on {r['songs']} baseline songs"
+               + (": " + ", ".join(f"{k} {v}" for k, v in r["by_status"].items())
+                  if r["by_status"] else "."))
+    for fld, n in r["by_field"].items():
+        typer.echo(f"  {fld}: {n}")
+    for reason, held in r["held"].items():
+        if not held:
+            continue
+        line = f"  not applied, {label_apply.HELD[reason]}: {len(held)}"
+        if reason != "waiting_for_link":
+            line += " (" + "; ".join(held) + ")"
+        typer.secho(line, fg=typer.colors.YELLOW)
 
 
 @export_app.command("trial")

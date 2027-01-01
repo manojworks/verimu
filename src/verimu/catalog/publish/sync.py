@@ -40,6 +40,7 @@ from verimu.catalog.publish.build import (
     split_script,
 )
 from verimu.catalog.review import view
+from verimu.catalog.review.fields import LABEL_METHOD
 
 STATUS = "reviewed"
 """A reviewed song that the grader has not found text golden (design §13)."""
@@ -145,7 +146,18 @@ def _labels(conn: Connection, rid: int) -> dict[str, Label]:
 
 
 def _catalog(conn: Connection, rid: int) -> dict[str, CatalogValue]:
+    """The catalog's values. A value applied from a baseline label (slice 16) is that label,
+    which the publish already reads: the value it superseded stands in for it, so the
+    published song and its "What the curator changed" stay as they were."""
     rows = view.current_values(conn, "recording", rid)
+    for f, r in list(rows.items()):
+        if r.method == LABEL_METHOD:
+            prev = conn.execute(select(field_value).where(
+                field_value.c.id == r.supersedes_id)).first() if r.supersedes_id else None
+            if prev is None:
+                del rows[f]
+            else:
+                rows[f] = prev
     ids = [r.decision_id for r in rows.values()
            if r.decision_id is not None and r.status == "verified"]
     decided = {d.id: Decided(d.evidence_kind, d.created_at) for d in conn.execute(
