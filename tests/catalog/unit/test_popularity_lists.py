@@ -243,3 +243,101 @@ def test_outcome_counts_split_matches_by_rule():
                          lentry(2, "Mera joota hai jaapaani", "Shree 420", 1955)]).values())
     counts = L.outcome_counts(out)["list_binaca_geetmala"]
     assert (counts["matched"], counts["matched_exact"], counts["matched_family"]) == (2, 1, 1)
+
+
+# --- Spelling rule (slice 11a; product owner, 2027-01-01) --------------------------------
+
+
+def _spelling_catalog():
+    """Real cases from the open list entries on the server (2027-01-01)."""
+    recs = [
+        S.Rec(1, key_of("Leke Pahla Pahla Pyar Part 1"), 1956, album_id=1),
+        S.Rec(2, key_of("Jab Dil Hi Tut Gaya"), 1946, album_id=2),
+        S.Rec(3, key_of("Raat Rangili Chamke Tare"), 1955, album_id=3),
+        S.Rec(4, key_of("Tere Bina Soona Soona Man Ka Mera Angna"), 1948, album_id=4),
+        S.Rec(5, key_of("Gaaon Ki Gori Aayi"), 1945, album_id=5),
+        S.Rec(6, key_of("Jhoom Jhoom Ke Gaayo"), 1950, album_id=6),
+        S.Rec(7, key_of("Ye Kaisi Dil Lagi"), 1949, album_id=7),
+        S.Rec(8, key_of("Badtamiz"), 1966, album_id=8),
+        S.Rec(9, key_of("Tum Bin Jaoon Kahan"), 1950, album_id=9),
+        S.Rec(10, key_of("Tum Bin Jaun Kahan"), 1970, album_id=10),
+    ]
+    albums = {1: "C. I. D.", 2: "Shahjehan", 3: "Baap Re Baap", 4: "Khidki", 5: "Village Girl",
+              6: "Guru Dakshina", 7: "Amar Kahani", 8: "Badtameez", 9: "Pyar Ka Mausam",
+              10: "Pyaar Ka Mausam"}
+    song_of = {r.id: r.id for r in recs}
+    return L.Catalog({r.id: r for r in recs}, albums, song_of, dict(song_of))
+
+
+def spelled(entries):
+    return {o.entry.record_id: o for o in L.match_all(entries, _spelling_catalog(), 0.97,
+                                                      0.90)}
+
+
+def test_spelling_fold_merges_romanizations_and_spacing():
+    f = L.spelling_fold
+    assert f(key_of("pehla pehla pyaar")) == f(key_of("pahla pahla pyar"))
+    assert f(key_of("tujh ko")) == f(key_of("tujhko"))
+    assert f(key_of("nahin")) == f(key_of("nahi"))                    # final nasal
+    assert f(key_of("huyi")) == f(key_of("hui"))                      # glide y
+    assert f(key_of("paR gaye")) == f(key_of("pad gaye"))             # ड़ as r or d
+    assert f(key_of("Romeo & Juliet"), film=True) == f(key_of("Romeo and Juliet"), film=True)
+    assert f(key_of("kal")) != f(key_of("dil"))
+
+
+def test_film_names_split_on_aka_and_slash():
+    assert L.film_names("Rang Raliyan aka Pathan") == [
+        key_of("Rang Raliyan aka Pathan"), key_of("Rang Raliyan"), key_of("Pathan")]
+    assert L.film_names("Gaaon Ki Gori/Village Girl")[1:] == [key_of("Gaaon Ki Gori"),
+                                                             key_of("Village Girl")]
+
+
+def test_spelling_rule_matches_the_real_cases():
+    """Spelling variants ("pehla" = "pahla"), a short film name ("CID" = "C. I. D."), a
+    folded film ("Shaahjahaan" = "Shahjehan", "Khirki" = "Khidki"), a leading call ("o raat
+    rangili"), an alternative film name, and old-style spelling with the fold."""
+    out = spelled([
+        lentry(1, "Leke pehla pehla pyaar", "CID", 1956),
+        lentry(2, "jub dil hi TooT gaya (2), hum ji ke kya kare.n ge", "Shaahjahaan", 1946,
+               lst=PFKS),
+        lentry(3, "o raat rangili chamkay taray aaja sajanwa", "Baap Re Baap", 1955, lst=PFKS),
+        lentry(4, "teray bina soona soona mun ka mera aangna", "Khirki", 1948, lst=PFKS),
+        lentry(5, "gaaon ki gori aayi", "Gaaon Ki Gori/Village Girl", 1945),
+        lentry(6, "Yeh kaisi dillagi hai", "Amar Kahaani", 1949),
+    ])
+    assert {i: (o.status, o.rule, o.recording) for i, o in out.items()} == {
+        1: ("matched", "spelling", 1), 2: ("matched", "spelling", 2),
+        3: ("matched", "spelling", 3), 4: ("matched", "spelling", 4),
+        5: ("matched", "spelling", 5), 6: ("matched", "spelling", 7)}
+
+
+def test_a_close_title_is_a_candidate_never_a_match():
+    """A title 75-90 similar after the fold is shown to the curator (weak), never matched."""
+    out = spelled([lentry(1, "mun jhoom jhoom ke gaayi jiya lehraye", "Guru Dakshina", 1950)])
+    assert out[1].status == "weak" and [r for r, _ in out[1].candidates] == [6]
+    assert all(0.75 <= s < 0.90 for _, s in out[1].candidates)
+
+
+def test_spelling_rule_keeps_the_safeguards():
+    """A one-word catalog title is not a match for a longer entry by its opening; two songs
+    close to the entry, on films of the same folded name, stay ambiguous; an entry the
+    earlier rules find in two songs is not decided by the spelling rule."""
+    out = spelled([
+        lentry(1, "budtameez kaho ya kaho jaanwar", "Badtameez", 1966, lst=PFKS),
+        lentry(2, "tum bin jaaoo.n kahaa.n", "Pyar ka mausam"),
+    ])
+    assert out[1].status != "matched"
+    assert out[2].status == "ambiguous"
+    before = outcomes([lentry(3, "Raahi matwaale", "Waris", 1954)])
+    assert before[3].status == "ambiguous" and before[3].rule == ""
+
+
+def test_earlier_rules_are_unchanged_by_the_spelling_rule():
+    """Every case of slice 8b still matches by its own rule: no match is lost or moved."""
+    out = outcomes([
+        lentry(1, "Dil dhhoondta hai phir wohi", "Mausam", 1975),
+        lentry(2, "Jeevan ke safar mein rahi", "Munimji", 1955),
+        lentry(3, "Mera joota hai jaapaani", "Shree 420", 1955),
+    ])
+    assert [(o.rule, o.recordings) for o in out.values()] == [
+        ("list", (1,)), ("exact", (12,)), ("family", (7, 8))]

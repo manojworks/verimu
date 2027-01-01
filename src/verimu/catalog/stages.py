@@ -4,6 +4,7 @@ Each stage records a pipeline run (history/runs.py). The snapshot itself is writ
 transaction, so a failed ingest leaves no partial snapshot behind.
 """
 
+import random
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -425,10 +426,22 @@ def _outcome_rows(outcomes: list[lists.Outcome], status: str) -> list[dict[str, 
             for o in outcomes if o.status == status]
 
 
-def lists_match(catalog: Engine) -> dict[str, Any]:
+DRY_RUN_SAMPLE = 50
+"""New matches shown for the spot check of a dry run (slice 8b, slice 11a)."""
+DRY_RUN_SEED = 11
+"""The dry run's sample seed, so the same inputs show the same sample (rule 10)."""
+DRY_RUN_LOWEST = 20
+"""The new matches with the lowest scores, shown as well: the likeliest to be wrong."""
+"""The dry run's sample seed, so the same inputs show the same sample (rule 10)."""
+
+
+def lists_match(catalog: Engine, dry_run: bool = False) -> dict[str, Any]:
     """Match the entries of each list's latest snapshot to recordings (design §14.1 step 3)
     and store the clear matches in `popularity_match`. Ambiguous and weaker entries count
-    for no song; their review items come after the focus draw (spec FR-06)."""
+    for no song; their review items come after the focus draw (spec FR-06).
+
+    A dry run writes nothing, not even a run: it reports what would be stored, with a
+    sample of the new matches for a spot check before the product owner agrees."""
     snaps, data, c, cat, _, values, entries = _list_inputs(catalog, require_views=False)
     threshold = float(values["P-05"])
     list_threshold = float(values[lists.LIST_THRESHOLD])
@@ -436,6 +449,8 @@ def lists_match(catalog: Engine) -> dict[str, Any]:
     with catalog.connect() as conn:
         have = lists.matched_entry_ids(conn, [e.record_id for e in entries])
     new = [o for o in outcomes if o.status == "matched" and o.entry.record_id not in have]
+    if dry_run:
+        return _lists_dry_run(catalog, data, cat, outcomes, new, threshold, list_threshold)
     with pipeline_run(catalog, "lists_match") as run:
         run.snapshot_ids.extend(s.id for s in snaps)
         if new:
@@ -453,6 +468,55 @@ def lists_match(catalog: Engine) -> dict[str, Any]:
             "weak": _outcome_rows(outcomes, "weak"),
             "unmatched": [o.entry.record_id for o in outcomes if o.status == "unmatched"]})
     return run.report
+
+
+def _distinct(o: lists.Outcome) -> tuple[str, str, str]:
+    """A distinct list entry: its list, title key and film key (one per song the list
+    names, however often it was played)."""
+    return (o.entry.list, lists.key_of(o.entry.title), lists.key_of(o.entry.film))
+
+
+def _lists_dry_run(catalog: Engine, data, cat: lists.Catalog, outcomes: list[lists.Outcome],
+                   new: list[lists.Outcome], threshold: float, list_threshold: float
+                   ) -> dict[str, Any]:
+    by_key: dict[tuple[str, str, str], list[lists.Outcome]] = {}
+    for o in new:
+        by_key.setdefault(_distinct(o), []).append(o)
+    keys = sorted(by_key)
+    picked = sorted(random.Random(DRY_RUN_SEED).sample(keys, min(DRY_RUN_SAMPLE, len(keys))))
+    lowest = sorted(keys, key=lambda k: (by_key[k][0].score, k))[:DRY_RUN_LOWEST]
+    rids = sorted({r for k in {*picked, *lowest} for r in by_key[k][0].recordings})
+    with catalog.connect() as conn:
+        titles = {r.entity_id: r.value for r in trial._current(conn, "title_roman", rids)}
+
+    def shown(k: tuple[str, str, str]) -> dict[str, Any]:
+        o = by_key[k][0]
+        return {"list": o.entry.list, "title": o.entry.title, "film": o.entry.film,
+                "year": o.entry.year, "plays": len(by_key[k]), "rule": o.rule,
+                "score": o.score,
+                "songs": [{"recording": r, "title": titles.get(r),
+                           "album": data.album_names.get(cat.recs[r].album_id),
+                           "year": cat.recs[r].year} for r in o.recordings]}
+
+    sample = [shown(k) for k in picked]
+    open_keys: dict[str, dict[str, set]] = {}
+    placed = {_distinct(o) for o in outcomes if o.status == "matched"}
+    for o in outcomes:
+        k = _distinct(o)
+        if o.status in ("ambiguous", "weak", "unmatched") and k not in placed:
+            per = open_keys.setdefault(o.entry.list, {"ambiguous": set(), "weak": set(),
+                                                      "unmatched": set()})
+            per[o.status].add(k)
+    return {
+        "dry_run": True, "matcher": lists.MATCHER_VERSION, "threshold": threshold,
+        "list_threshold": list_threshold, "weak_candidate": lists.WEAK_CANDIDATE,
+        "per_list": lists.outcome_counts(outcomes), "new_matches": len(new),
+        "new_distinct": len(keys),
+        "new_by_rule": dict(sorted(Counter(o.rule for o in new).items())),
+        "new_by_list": dict(sorted(Counter(o.entry.list for o in new).items())),
+        "open_distinct": {n: {s: len(v) for s, v in per.items()}
+                          for n, per in sorted(open_keys.items())},
+        "sample_seed": DRY_RUN_SEED, "sample": sample, "lowest": [shown(k) for k in lowest]}
 
 
 def _segment_inputs(conn, param_id: int, snaps, newest_match: int, views_snapshot: int | None

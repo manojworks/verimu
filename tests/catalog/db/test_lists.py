@@ -101,7 +101,7 @@ def test_match_stores_clear_matches_once(catalog, tmp_path):
     report = stages.lists_match(catalog)
     assert report["per_list"] == F.EXPECTED_ENTRIES
     assert report["new_matches"] == 27 and len(report["ambiguous"]) == 1
-    assert report["list_threshold"] == 0.90 and report["matcher"] == "list-matcher-2"
+    assert report["list_threshold"] == 0.90 and report["matcher"] == "list-matcher-3"
     with catalog.connect() as conn:
         matched = set(conn.execute(select(popularity_match.c.recording_id)).scalars())
         assert recording_of(conn, "r130") in matched           # the remix entry
@@ -109,6 +109,26 @@ def test_match_stores_clear_matches_once(catalog, tmp_path):
         assert recording_of(conn, "o140") in matched           # misspelt film, P-15
         assert not {recording_of(conn, "o200"), recording_of(conn, "o201")} & matched
     assert stages.lists_match(catalog)["new_matches"] == 0
+
+
+def test_dry_run_writes_nothing_and_shows_the_new_matches(catalog, tmp_path):
+    """Slice 11a: a dry run stores no match and records no run. It reports what a real run
+    would store, with the sample for the spot check, and the same inputs give the same
+    report (rule 10)."""
+    stages.ingest_lists(catalog, F.write_lists(tmp_path / "lists.csv"))
+    with catalog.connect() as conn:
+        runs = conn.execute(text("select count(*) from pipeline_run")).scalar_one()
+    dry = stages.lists_match(catalog, dry_run=True)
+    with catalog.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(popularity_match)).scalar_one() == 0
+        assert conn.execute(text("select count(*) from pipeline_run")).scalar_one() == runs
+    assert dry["dry_run"] and dry["matcher"] == "list-matcher-3"
+    assert dry["per_list"] == F.EXPECTED_ENTRIES and dry["new_matches"] == 27
+    assert len(dry["sample"]) == min(stages.DRY_RUN_SAMPLE, dry["new_distinct"])
+    assert all(m["songs"] and m["songs"][0]["title"] for m in dry["sample"])
+    assert stages.lists_match(catalog, dry_run=True) == dry
+    assert stages.lists_match(catalog)["new_matches"] == dry["new_matches"]
+    assert stages.lists_match(catalog, dry_run=True)["new_matches"] == 0
 
 
 def latest_rows(conn):

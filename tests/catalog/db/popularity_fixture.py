@@ -208,6 +208,7 @@ def _outcomes(entries: int, exact: int, by_list: int = 0, ambiguous: int = 0, we
               unmatched: int = 0, bad: int = 0) -> dict[str, int]:
     return {"entries": entries, "matched": exact + by_list, "matched_exact": exact,
             "matched_list": by_list, "matched_credits": 0, "matched_family": 0,
+            "matched_spelling": 0, "matched_spelling_credits": 0, "matched_spelling_family": 0,
             "ambiguous": ambiguous, "weak": weak, "unmatched": unmatched, "bad": bad}
 
 

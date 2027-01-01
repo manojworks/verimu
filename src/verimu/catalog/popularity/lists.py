@@ -24,7 +24,7 @@ from verimu.catalog.popularity import trial as T
 CANDIDATE = 90
 """Token-set similarity (0-100) of title keys, and of film keys, at or above which a
 recording is a candidate for a list entry (design §14.1 step 3)."""
-MATCHER_VERSION = "list-matcher-2"
+MATCHER_VERSION = "list-matcher-3"
 LIST_THRESHOLD = "P-15"
 """The list-match threshold (product owner, 2026-12-24): the list rules (slice 8b) match at
 or above it. The exact rule keeps P-05, so no match it makes changes."""
@@ -39,6 +39,14 @@ ANNOTATIONS = frozenset({
     "instrumental", "titl", "i", "ii", "1", "2", "3"})
 """Trailing words that mark a version, not the song (folded: female -> femal)."""
 _BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+WEAK_CANDIDATE = 75
+"""Similarity (0-100) at or above which the spelling rule (slice 11a) shows a song on the
+entry's film as a candidate. Under P-15 it is never matched automatically: the entry stays
+weak, for the curator."""
+LEADING_CALLS = frozenset({"o", "a", "e", "ai", "re", "ha", "la", "ho", "oh", "are", "aji"})
+"""Calls a list may write before the opening words ("o jane wale", "aa ha ha"), folded;
+the spelling rule also tries the title without them."""
+_ALT_FILM = re.compile(r"\s+aka\s+|/", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -98,6 +106,7 @@ class Catalog:
                     self._postings[w].add(a)
         self._spaced_ids = sorted(self.album_key)
         self._spaced = ["".join(self.album_key[a].split()) for a in self._spaced_ids]
+        self._folded = [spelling_fold(self.album_key[a], film=True) for a in self._spaced_ids]
 
     def albums_spaced(self, film_key: str) -> list[tuple[int, float]]:
         """Albums whose key, with spaces removed, scores at least SPACED_FILM against the
@@ -106,6 +115,19 @@ class Catalog:
         if len(squashed) < 4:
             return []
         hits = process.extract(squashed, self._spaced, scorer=fuzz.ratio,
+                               score_cutoff=SPACED_FILM, limit=20)
+        return sorted((self._spaced_ids[i], score) for _, score, i in hits)
+
+    def albums_folded(self, film_key: str) -> list[tuple[int, float]]:
+        """Albums whose spelling-folded key scores at least SPACED_FILM against the film's
+        (slice 11a). A folded name under four letters ("CID" = "C. I. D.") must be equal."""
+        folded = spelling_fold(film_key, film=True)
+        if not folded:
+            return []
+        if len(folded) < 4:
+            return [(a, 100.0) for a, f in zip(self._spaced_ids, self._folded, strict=True)
+                    if f == folded]
+        hits = process.extract(folded, self._folded, scorer=fuzz.ratio,
                                score_cutoff=SPACED_FILM, limit=20)
         return sorted((self._spaced_ids[i], score) for _, score, i in hits)
 
@@ -127,17 +149,24 @@ class Catalog:
 def match_entry(entry: Entry, cat: Catalog, threshold: float,
                 list_threshold: float | None = None) -> Outcome:
     """The exact rule first, unchanged; the list rules (slice 8b) only for an entry it does
-    not match, so no earlier match is lost or moved. Without `list_threshold` only the
-    exact rule runs."""
+    not match; the spelling rule (slice 11a) only for an entry they leave weak or unmatched.
+    So no earlier match is lost or moved, and an entry found in two songs stays ambiguous,
+    for the curator. Without `list_threshold` only the exact rule runs."""
     out = match_exact(entry, cat, threshold)
     if out.status in ("matched", "bad") or list_threshold is None:
         return out
-    by_list = match_by_list_rules(entry, cat, list_threshold)
-    if by_list.status == "matched":
-        return by_list
-    # Neither matched: keep the more telling outcome (ambiguous, then weak, then unmatched).
+    # None matched: keep the more telling outcome (ambiguous, then weak, then unmatched);
+    # on a tie, the earlier rule's.
     rank = {"unmatched": 0, "weak": 1, "ambiguous": 2}
-    return by_list if rank[by_list.status] > rank[out.status] else out
+    for rule in (match_by_list_rules, match_by_spelling):
+        if rule is match_by_spelling and out.status == "ambiguous":
+            break
+        later = rule(entry, cat, list_threshold)
+        if later.status == "matched":
+            return later
+        if rank[later.status] > rank[out.status]:
+            out = later
+    return out
 
 
 def match_exact(entry: Entry, cat: Catalog, threshold: float) -> Outcome:
@@ -252,6 +281,13 @@ def match_by_list_rules(entry: Entry, cat: Catalog, list_threshold: float) -> Ou
             title_score = list_title_score(entry_key, cat.recs[rid])
             if title_score >= CANDIDATE:
                 candidates.append((rid, round(min(title_score, film_score) / 100, 4)))
+    return _decide(entry, cat, candidates, list_threshold, "list")
+
+
+def _decide(entry: Entry, cat: Catalog, candidates: list[tuple[int, float]],
+            list_threshold: float, rule: str) -> Outcome:
+    """The list rules' decision (slice 8b): strong candidates at P-15 in one song match;
+    year, then credits, then a version family decide between songs; else ambiguous."""
     if not candidates:
         return Outcome(entry, "unmatched")
     candidates.sort(key=lambda c: (-c[1], c[0]))
@@ -262,13 +298,12 @@ def match_by_list_rules(entry: Entry, cat: Catalog, list_threshold: float) -> Ou
     def songs(cs: list[tuple[int, float]]) -> set[int]:
         return {cat.song_of[r] for r, _ in cs}
 
-    rule = "list"
     if len(songs(strong)) > 1 and entry.year is not None:
         strong = [c for c in strong if cat.recs[c[0]].year == entry.year] or strong
     if len(songs(strong)) > 1:
         by_credits = [c for c in strong if _credited(entry, c[0], cat)]
         if by_credits and len(songs(by_credits)) < len(songs(strong)):
-            strong, rule = by_credits, "credits"
+            strong, rule = by_credits, _sub_rule(rule, "credits")
 
     def best(c: tuple[int, float]) -> tuple:
         r = cat.recs[c[0]]
@@ -283,8 +318,98 @@ def match_by_list_rules(entry: Entry, cat: Catalog, list_threshold: float) -> Ou
             per_song.setdefault(cat.song_of[c[0]], c)
         picked = sorted(per_song.values(), key=best)
         return Outcome(entry, "matched", picked[0][0], picked[0][1], candidates[:20],
-                       "family", tuple(sorted(r for r, _ in picked)))
+                       _sub_rule(rule, "family"), tuple(sorted(r for r, _ in picked)))
     return Outcome(entry, "ambiguous", candidates=candidates[:20])
+
+
+def _sub_rule(rule: str, how: str) -> str:
+    """The list rules' names stay as in slice 8b (credits, family); the spelling rule's
+    are spelling_credits and spelling_family."""
+    return how if rule == "list" else f"{rule}_{how}"
+
+
+# --- Spelling rule (slice 11a; product owner, 2027-01-01) --------------------------------
+
+
+def _fold_word(word: str) -> str:
+    word = word.replace("d", "r")                              # ड़ is written d or r
+    word = re.sub("(?<=[aeiou])y(?=[aeiou])|(?<=[aeiou])y$", "", word)   # huyi = hui
+    word = re.sub("[aeiou]+", "a", word)                       # one vowel: mun = man
+    if len(word) > 2:
+        word = re.sub("(?<=a)n$", "", word)                    # final nasal: men = me
+    return re.sub("m(?=[^aeiou])", "n", word)
+
+
+def spelling_fold(key: str, film: bool = False) -> str:
+    """A lossy fold of a comparison key for list entries only (slice 11a): every vowel is
+    one letter, d and r are one, a glide y and a final nasal n are dropped, and the spaces
+    go ("pehla pehla pyaar" = "pahla pahla pyar", "tuj ko" = "tujko"). For a film, "and"
+    is dropped too ("Romeo & Juliet" = "Romeo and Juliet"). Used only to compare; it is
+    never stored or shown."""
+    words = key.split()
+    if film:
+        words = [w for w in words if w != "and"] or words
+    return "".join(_fold_word(w) for w in words)
+
+
+def _folded_opening(a: str, b: str) -> float:
+    """Similarity (0-100) of the shorter folded key with as many opening letters of the
+    longer one. Needs at least ten letters."""
+    n = min(len(a), len(b))
+    return fuzz.ratio(a[:n], b[:n]) if n >= 10 else 0.0
+
+
+def _title_variants(entry_key: str) -> list[tuple[str, int]]:
+    """(folded key, word count) of the entry's title, and of it without leading calls."""
+    words = entry_key.split()
+    out = [(spelling_fold(entry_key), len(words))]
+    while len(words) > 2 and words[0] in LEADING_CALLS:
+        words = words[1:]
+        out.append((spelling_fold(" ".join(words)), len(words)))
+    return out
+
+
+def spelling_title_score(variants: list[tuple[str, int]], rec: S.Rec) -> float:
+    """The spelling rule's title similarity (0-100): the folded title, its opening letters,
+    or the opening words of the lyrics, folded. The opening needs two words in the
+    catalog title, so a one-word title is not a match for a longer entry."""
+    title = strip_annotations(rec.title_key or "")
+    folded, opening_ok = spelling_fold(title), len(title.split()) >= 2
+    score = 0.0
+    for v, n in variants:
+        score = max(score, fuzz.ratio(v, folded),
+                    _folded_opening(v, folded) if opening_ok and n >= 2 else 0.0)
+        if n >= 3:
+            for lyrics in (rec.lyrics_roman, rec.lyrics_devanagari):
+                if lyrics:
+                    score = max(score, fuzz.ratio(v, spelling_fold(" ".join(lyrics.split()[:n]))))
+    return score
+
+
+def film_names(film: str) -> list[str]:
+    """The keys of the film names an entry gives: "Rang Raliyan aka Pathan" and
+    "Gaaon Ki Gori/Village Girl" name two."""
+    names = [key_of(n) for n in [film, *_ALT_FILM.split(film)]]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def match_by_spelling(entry: Entry, cat: Catalog, list_threshold: float) -> Outcome:
+    """Slice 11a: for an entry the earlier rules do not match. Films by any name the entry
+    gives, with the spelling fold; titles with the fold and without leading calls. Songs at
+    P-15 match as in the list rules; songs from WEAK_CANDIDATE to P-15 are candidates only."""
+    variants = _title_variants(list_title_key(entry.title, entry.list))
+    albums: dict[int, float] = {}
+    for name in film_names(entry.film):
+        for a, score in [*cat.albums_like(name), *cat.albums_spaced(name),
+                         *cat.albums_folded(name)]:
+            albums[a] = max(score, albums.get(a, 0))
+    candidates = []
+    for album, film_score in sorted(albums.items()):
+        for rid in cat.recs_of_album[album]:
+            title_score = spelling_title_score(variants, cat.recs[rid])
+            if title_score >= WEAK_CANDIDATE:
+                candidates.append((rid, round(min(title_score, film_score) / 100, 4)))
+    return _decide(entry, cat, candidates, list_threshold, "spelling")
 
 
 def match_all(entries: list[Entry], cat: Catalog, threshold: float,
@@ -439,5 +564,6 @@ def outcome_counts(outcomes: list[Outcome]) -> dict[str, dict[str, int]]:
         if o.status == "matched":
             per[o.entry.list][f"matched_{o.rule}"] += 1
     keys = ("entries", "matched", "matched_exact", "matched_list", "matched_credits",
-            "matched_family", "ambiguous", "weak", "unmatched", "bad")
+            "matched_family", "matched_spelling", "matched_spelling_credits",
+            "matched_spelling_family", "ambiguous", "weak", "unmatched", "bad")
     return {name: {k: c[k] for k in keys} for name, c in sorted(per.items())}

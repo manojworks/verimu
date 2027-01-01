@@ -121,6 +121,7 @@ sudo -n -u verimu bash -c 'mkdir -p -m 750 /var/lib/verimu/lists && setfacl -m u
 |---|---|---|
 | Collect a list | `vc lists collect <list> --out /var/lib/verimu/lists` | entries, rows left out, with film and year; a new dated folder |
 | Ingest the lists | `vc ingest lists <file>` (a collection's `list.csv`, or a file made from `config/popularity_list_template.csv`) | per list: entries and bad rows; fix bad rows in the file and re-ingest |
+| Match, measured first | `vc lists match --dry-run` | writes nothing: what would be stored, a sample of 50 new matches and the 20 lowest-scored; the product owner agrees before the real run (slice 11a) |
 | Match | `vc lists match` | per list: matched, ambiguous, weak, unmatched |
 | Trial cut | `vc segment --trial --out reports/popularity-trial` | the product owner reviews the totals (design §14.1) and approves, with the date |
 | Segments | `vc segment` | popular and long-tail per decade; a rerun writes nothing |

@@ -574,17 +574,39 @@ def lists_collect(
 
 
 @lists_app.command("match")
-def lists_match() -> None:
+def lists_match(
+    dry_run: Annotated[bool, typer.Option(
+        "--dry-run", help="Write nothing: report what would be stored, with a sample of the "
+                          "new matches for a spot check.")] = False,
+) -> None:
     """Match list entries to recordings; store the clear matches (design \u00a714.1)."""
     try:
-        report = stages.lists_match(_app_engine())
+        report = stages.lists_match(_app_engine(), dry_run=dry_run)
     except stages.StageError as e:
         _fail(str(e))
     for name, x in report["per_list"].items():
         typer.echo(f"{name}: {x['entries']} entries, {x['matched']} matched, "
                    f"{x['ambiguous']} ambiguous, {x['weak']} weak, {x['unmatched']} unmatched, "
                    f"{x['bad']} bad rows.")
-    typer.echo(f"New matches stored: {report['new_matches']}.")
+    if not dry_run:
+        typer.echo(f"New matches stored: {report['new_matches']}.")
+        return
+    typer.echo(f"Dry run ({report['matcher']}), nothing written. New matches: "
+               f"{report['new_matches']} plays, {report['new_distinct']} distinct entries; "
+               f"by rule {report['new_by_rule']}.")
+    for name, x in report["open_distinct"].items():
+        typer.echo(f"  still open, distinct entries, {name}: {x}")
+    for heading, shown in (
+            (f"Sample of {len(report['sample'])} new matches (seed {report['sample_seed']}):",
+             report["sample"]),
+            (f"The {len(report['lowest'])} new matches with the lowest scores:",
+             report["lowest"])):
+        typer.echo(heading)
+        for i, m in enumerate(shown, 1):
+            songs = "; ".join(f"{s['title']} \u00b7 {s['album']} ({s['year']})"
+                              for s in m["songs"])
+            typer.echo(f"{i:3}. {m['title']} \u00b7 {m['film']} ({m['year']}) "
+                       f"\u00d7{m['plays']}\n     -> {songs}  [{m['rule']} {m['score']}]")
 
 
 @snapshot_app.command("freeze")
