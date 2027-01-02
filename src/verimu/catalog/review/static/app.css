@@ -106,3 +106,4 @@ a.state { text-decoration: none; }
 .choice-box label { display: block; }
 .why { margin: .3rem 0 .8rem; }
 table.labels td.entry .choice-box input[type=radio] { width: auto; }
+section.pick { margin: 0 0 1rem; } table.lanes { width: auto; } table.lanes td, table.lanes th { padding-right: 1.5rem; }

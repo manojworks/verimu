@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Integer, and_, case, func, insert, or_, select, text
 
-from verimu.catalog.model.tables import baseline_sample, review_item, song_priority
+from verimu.catalog.model.tables import baseline_sample, decision, review_item, song_priority
 from verimu.catalog.registry.parameters import current_parameter_set
 from verimu.catalog.review import songs
 from verimu.catalog.review.fields import RECORDING_FIELDS
@@ -51,6 +51,14 @@ ORDER = (review_item.c.band, SONG, review_item.c.is_core.desc(), WAITING.desc(),
 go by score; `next_item` adds the long-tail share (P-13)."""
 
 
+PICK = "pick"
+"""The Pick next stream (product owner, 2027-01-02): baseline records and person checks in
+parallel, each given half the curator time (P-14)."""
+PICK_LANES = ("baseline", "person_check")
+"""Its lanes, in the order that breaks a tie."""
+LANE_NOUNS = {"baseline": "baseline record", "person_check": "person check"}
+
+
 @dataclass(frozen=True)
 class Filters:
     band: int | None = None
@@ -59,6 +67,8 @@ class Filters:
     decade: int | None = None
     person_id: int | None = None
     album_id: int | None = None
+    mix: str | None = None
+    """PICK for the Pick next stream; a kind filter overrides it."""
 
     @classmethod
     def from_query(cls, q: dict[str, str]) -> "Filters":
@@ -66,17 +76,24 @@ class Filters:
             value = (q.get(name) or "").strip()
             return int(value) if value.isdigit() else None
         return cls(band=num("band"), kind=q.get("kind") or None, field=q.get("field") or None,
-                   decade=num("decade"), person_id=num("person"), album_id=num("album"))
+                   decade=num("decade"), person_id=num("person"), album_id=num("album"),
+                   mix=PICK if q.get("mix") == PICK else None)
+
+    @property
+    def picking(self) -> bool:
+        return self.mix == PICK and not self.kind
 
     def in_stream(self, kind: str) -> "Filters":
         """These filters, kept to one kind of item: the curator's chosen kind, or else the
-        kind of the item they are working on, so Next and Skip stay with that kind."""
-        return self if self.kind else replace(self, kind=kind)
+        kind of the item they are working on, so Next and Skip stay with that kind. Pick
+        next stays Pick next."""
+        return self if self.kind or self.picking else replace(self, kind=kind)
 
     def as_query(self) -> dict[str, Any]:
         return {k: v for k, v in (("band", self.band), ("kind", self.kind),
                                   ("field", self.field), ("decade", self.decade),
-                                  ("person", self.person_id), ("album", self.album_id))
+                                  ("person", self.person_id), ("album", self.album_id),
+                                  ("mix", self.mix))
                 if v is not None}
 
 
@@ -86,6 +103,8 @@ def _where(f: Filters, state: str = "open") -> list[Any]:
         conds.append(review_item.c.band == f.band)
     if f.kind:
         conds.append(review_item.c.kind == f.kind)
+    elif f.picking:
+        conds.append(review_item.c.kind.in_(PICK_LANES))
     if f.field:
         conds.append(review_item.c.target["field"].astext == f.field)
     rec = _target_recording()
@@ -108,7 +127,72 @@ def _where(f: Filters, state: str = "open") -> list[Any]:
     return conds
 
 
+def lane_seconds(conn: Connection) -> dict[str, int]:
+    """Curator seconds logged this week (Monday to Sunday, as `timelog.week_hours`) on each
+    Pick next lane, by every curator: P-14 halves the team's weekly budget."""
+    rows = conn.execute(
+        select(review_item.c.kind, func.coalesce(func.sum(decision.c.seconds_spent), 0))
+        .join(review_item, review_item.c.id == decision.c.review_item_id)
+        .where(review_item.c.kind.in_(PICK_LANES),
+               decision.c.created_at >= func.date_trunc("week", func.now()))
+        .group_by(review_item.c.kind))
+    got = dict(rows.all())
+    return {lane: int(got.get(lane, 0)) for lane in PICK_LANES}
+
+
+def pick_order(conn: Connection) -> list[str]:
+    """The Pick next lanes, the one with less curator time this week first; a tie goes to
+    the baseline (product owner, 2027-01-02)."""
+    spent = lane_seconds(conn)
+    return sorted(PICK_LANES, key=lambda lane: (spent[lane], PICK_LANES.index(lane)))
+
+
+@dataclass(frozen=True)
+class Lane:
+    kind: str
+    label: str
+    noun: str
+    open: int
+    hours: float
+
+
+@dataclass(frozen=True)
+class Pick:
+    """What the home page and the item screens say about Pick next."""
+    lanes: list[Lane]
+    next_kind: str | None
+    """The lane the next pick comes from; None when both are empty."""
+
+    @property
+    def open(self) -> int:
+        return sum(lane.open for lane in self.lanes)
+
+    @property
+    def next_noun(self) -> str:
+        return LANE_NOUNS.get(self.next_kind or "", "")
+
+    @property
+    def empty_lanes(self) -> list[Lane]:
+        return [lane for lane in self.lanes if not lane.open]
+
+
+def pick_summary(conn: Connection) -> Pick:
+    spent = lane_seconds(conn)
+    lanes = [Lane(k, KIND_LABELS[k], LANE_NOUNS[k], count_open(conn, Filters(kind=k)),
+                  spent[k] / 3600) for k in PICK_LANES]
+    have = {lane.kind for lane in lanes if lane.open}
+    return Pick(lanes, next((k for k in pick_order(conn) if k in have), None))
+
+
 def next_item(conn: Connection, f: Filters = Filters(), skip: list[int] | None = None):
+    if f.picking:
+        # The lane behind on time first; if it has nothing open (or only skipped items),
+        # the other lane.
+        for lane in pick_order(conn):
+            item = next_item(conn, replace(f, kind=lane, mix=None), skip)
+            if item is not None:
+                return item
+        return None
     conds = _where(f)
     if skip:
         conds.append(review_item.c.id.not_in(skip))

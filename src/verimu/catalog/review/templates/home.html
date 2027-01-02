@@ -4,6 +4,22 @@
 <p class="warning">No frozen baseline yet: decisions are not possible until the snapshots
 are frozen (FR-60).</p>
 {% endif %}
+{% if pick.open %}
+<section class="pick" id="pick">
+  <p><a class="button primary" href="/next?mix=pick" accesskey="p" id="pick-next">Pick next (p)</a>
+    <span class="hint">{% if pick.empty_lanes %}{{ pick.empty_lanes[0].label }}: none open, so
+      {{ (pick.lanes | rejectattr('open', 'equalto', 0) | first).noun }}s only.
+    {% else %}Baseline records and person checks in turn, half of the curator time each
+      (P-14).{% endif %}</span></p>
+  <table class="list lanes">
+    <tr><th>This week</th>{% for lane in pick.lanes %}<th>{{ lane.label }}</th>{% endfor %}</tr>
+    <tr><td>Curator time</td>{% for lane in pick.lanes %}<td><b>{{ '%.1f' | format(lane.hours) }} h</b></td>{% endfor %}</tr>
+    <tr><td>Open</td>{% for lane in pick.lanes %}<td>{{ '{:,}'.format(lane.open) }}</td>{% endfor %}</tr>
+  </table>
+  <p class="hint" id="pick-next-lane">Next comes a {{ pick.next_noun }}: the lane with less
+    curator time this week goes first.</p>
+</section>
+{% endif %}
 <section class="bands">
   <h2>Open review items</h2>
   <table class="counts">
@@ -25,7 +41,10 @@ are frozen (FR-60).</p>
     song{{ '' if songs_left_out == 1 else 's' }} not in song review: only attributes a curator marked
     unknown remain. <i>Flag or correct</i> on a song's page reopens one.</p>{% endif %}
   {% endif %}
-  {% if request.query_params.get('empty') and filters.kind %}
+  {% if request.query_params.get('empty') and filters.picking %}
+  <div class="notice" id="pick-empty"><b>No more baseline records or person checks.</b>
+    Choose another kind of item above.</div>
+  {% elif request.query_params.get('empty') and filters.kind %}
   <div class="notice"><b>No more {{ kind_labels.get(filters.kind, filters.kind) | lower }}
     {{- ' for these filters' if query != 'kind=' + filters.kind }}.</b>
     Choose another kind of item above.</div>
@@ -36,7 +55,7 @@ are frozen (FR-60).</p>
     song (/) and flag a field. Pipeline items arrive with the baseline sample and the
     reconciler.</div>
   {% endif %}
-  <p><a class="button primary" href="/next{{ '?' + query if query }}" accesskey="n">
+  <p><a class="button{{ ' primary' if not pick.open }}" href="/next{{ '?' + query if query }}" accesskey="n">
      Next item (n)</a>
      <span class="hint">{{ counts.values() | sum }} open item{{ '' if counts.values() | sum == 1 else 's' }}</span></p>
 </section>

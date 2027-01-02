@@ -85,7 +85,8 @@ def create_app(engine: Engine, session_secret: str,
     templates.env.globals.update(fields=RECORDING_FIELDS, Kind=Kind, actions=ACTIONS,
                                  absent_text=absent_text,
                                  album_types=ALBUM_TYPES, person_kinds=PERSON_KINDS,
-                                 kind_labels=queue.KIND_LABELS, record_kinds=RECORD_KINDS,
+                                 kind_labels=queue.KIND_LABELS, lane_nouns=queue.LANE_NOUNS,
+                                 record_kinds=RECORD_KINDS,
                                  category_list=category_list.load())
     raw_columns = raw_columns or {}
 
@@ -183,6 +184,7 @@ def create_app(engine: Engine, session_secret: str,
                         kinds=queue.open_kind_counts(conn),
                         view_checks=checks if checks.checked or checks.open else None,
                         rows=rows, filters=f, query=urlencode(f.as_query()),
+                        pick=queue.pick_summary(conn),
                         grades=grade_stage.summary(conn),
                         songs_left_out=songs.left_out_count(conn),
                         frozen=view.frozen_exists(conn),
@@ -300,9 +302,10 @@ def create_app(engine: Engine, session_secret: str,
             stream = queue.Filters.from_query(dict(request.query_params)).in_stream(item.kind)
             query = urlencode(stream.as_query())
             left = queue.count_open(conn, stream)
+            pick = queue.pick_summary(conn) if stream.picking else None
             if item.kind == "baseline":
                 return page(request, conn, "baseline.html", cur, timer=timer, error=None,
-                            form={}, query_string=query, stream_left=left,
+                            form={}, query_string=query, stream_left=left, pick=pick,
                             **baseline_context(conn, item))
             if item.kind == "view_check":
                 return page(request, conn, "view_check.html", cur, timer=timer, error=None,
@@ -314,7 +317,7 @@ def create_app(engine: Engine, session_secret: str,
                             **name_link_context(conn, item))
             if item.kind == people.KIND:
                 return page(request, conn, "person_check.html", cur, timer=timer, error=None,
-                            form={}, query_string=query, stream_left=left,
+                            form={}, query_string=query, stream_left=left, pick=pick,
                             return_to=request.query_params.get("return_to", ""),
                             **person_check_context(conn, item))
             if item.kind == songs.KIND:

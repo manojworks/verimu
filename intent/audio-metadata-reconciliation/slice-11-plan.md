@@ -28,7 +28,7 @@ Covers spec FR-49 (list-entry review), FR-06 (the list-entry exception) and FR-4
   | Neither the film nor the title is found | 42 |
   | The title is found on another film (for example "CID" against the catalog's "C. I. D.") | 8 |
 
-  The 495 look like spelling variants ("Leke pehla pehla pyaar" on *C.I.D.*, "Dunya mein hum aaye hain to" on *Mother India*). The 659 and 42 look like songs the catalog does not have ("Chanda maama door ke" on *Vachan*, 1955).
+  The 495 look like spelling variants ("Leke pehla pehla pyaar" on *C.I.D.*, "Dunya mein hum aaye hain to" on *Mother India*). The 659 and 42 looked like songs the catalog does not have. One example given here, "Chanda maama door ke" on *Vachan* (1955), was wrong: the spelling rule matched it to the catalog's "Chandaamaamaa Dur Ke Pue Pakaaen Bur Ke" (2027-01-01).
 - **Effect on popularity:** small.
   - Only **4** open entries could put a song on a second list and make it popular (2 on each list).
   - Only **10** have a candidate in the focus set.

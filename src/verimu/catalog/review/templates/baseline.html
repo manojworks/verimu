@@ -57,7 +57,8 @@
 {% endmacro %}
 {% block body %}
 <section class="item-head">
-  {% if stream_left is defined %}<p class="stream">Working on
+  {% if pick is defined and pick %}{% include "pick_line.html" %}
+  {% elif stream_left is defined %}<p class="stream">Working on
     <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ stream_left }} left ·
     {{ done }} of {{ total }} done · <a href="/">switch</a></p>{% endif %}
   <p class="meta">Item {{ item.id }} · band {{ item.band }} · baseline record ·

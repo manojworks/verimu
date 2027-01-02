@@ -182,6 +182,15 @@ A confirmed person counts on every song that credits them; those songs are regra
 A person the curator could not tell is not asked again by the nightly queue; the person page's
 *Check this person* opens a new check.
 
+**Pick next (design §11.1, product owner 2027-01-02).** No migration. After the pull:
+
+| Step | Command | Check |
+|---|---|---|
+| Curator app (sudo) | `sudo systemctl restart verimu-curator` | the home page shows *Pick next (p)* above the bands, with this week's time and open items for baseline records and person checks |
+
+Pick next alternates baseline records and person checks, the one with less curator time this
+week first, so each gets half (P-14).
+
 **Song reviews (slice 10b, design §11.2).** No migration. After the pull:
 
 | Step | Command | Check |

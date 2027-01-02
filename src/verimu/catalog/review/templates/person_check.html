@@ -4,7 +4,8 @@
 {% set states = {'waiting': ('todo', 'waits only for people'), 'open': ('open', 'not golden yet'),
                  'golden': ('ok', 'golden'), 'outside': ('open', 'outside the focus set')} %}
 <section class="item-head">
-  {% if stream_left is defined %}<p class="stream">Working on
+  {% if pick is defined and pick %}{% include "pick_line.html" %}
+  {% elif stream_left is defined %}<p class="stream">Working on
     <b>{{ kind_labels.get(item.kind, item.kind) }}</b>: {{ stream_left }} left ·
     <a href="/">switch</a></p>{% endif %}
   <p class="meta">Item {{ item.id }} · band {{ item.band }} · person check · person #{{ p.person_id }}

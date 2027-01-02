@@ -1,0 +1,4 @@
+<p class="stream" id="pick-line">Pick next: <b>{{ lane_nouns.get(item.kind, item.kind) }}</b> ·
+  {{ '{:,}'.format(pick.open) }} left in both lanes · this week
+  {% for lane in pick.lanes %}{{ lane.label | lower }} <b>{{ '%.1f' | format(lane.hours) }} h</b>{{ ', ' if not loop.last }}{% endfor %}
+  · <a href="/">switch</a></p>

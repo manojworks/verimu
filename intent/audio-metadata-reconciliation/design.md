@@ -507,6 +507,13 @@ All open items sit in `review_item` with a band (FR-48) assigned when the item i
 
 **No baseline share on Next (product owner, 2027-01-01).** The general *Next item* stays in band order, so once bands 1 and 2 have items they come before the baseline. The baseline's share of the week may change; the curator keeps the baseline going with its Start button. P-14 is not enforced by the queue.
 
+**Pick next (product owner, 2027-01-02).** A second button, *Pick next*, runs two lanes in parallel: baseline records (band 3) and person checks (band 2).
+- Each pick comes from the lane with **less curator time this week** (Monday to Sunday, all curators, from the decisions' logged seconds). A tie goes to the baseline. So each lane gets about half the time, as P-14 asks, whatever an item takes.
+- Within a lane the usual order holds: the baseline's long-tail and popular rule; person checks for songs that wait only for people first, then by focus songs.
+- Next and Skip stay in Pick next (`/next?mix=pick`). When one lane has nothing open, Pick next serves the other; when both are empty, the button is not shown.
+- The home page shows this week's time and the open items of each lane, and which lane comes next. The general *Next item* and the Start buttons are unchanged.
+- Why these two lanes: in the survey of 2027-01-02, no focus song was golden, and almost every one waited on both its attributes and its people. A person check clears one person on every focus song that credits them: the 100 most-credited people clear every credit of 954 songs, the top 500 of 4,081. 137 checks make 37 baseline songs golden.
+
 **Working on one kind (product owner, 2026-12-17).** After a decision or a skip, Next stays with the kind of item the curator was working on, within any other filters they chose, so a curator doing upload checks gets the next upload check. When none of that kind are left, the home page says so. The home page lists each kind with its open count and a Start button, and every item shows how many of its kind are left.
 
 **Focus filter (spec FR-06).** A pipeline stage creates a review item only if the item affects at least one recording in the current focus set: the recording itself for field items, either side for a merge, and any crediting recording for a person merge. Curator-raised items (§11.6) are allowed on any recording. Items for recordings outside the focus set are not created and later revived; when the focus set grows, the next pipeline run creates the items for the new members.
